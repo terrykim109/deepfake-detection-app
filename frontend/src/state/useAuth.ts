@@ -1,12 +1,17 @@
 import { useState, useEffect, useCallback } from "react";
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  updatePassword,
   updateProfile as updateFirebaseProfile,
 } from "firebase/auth";
 import { authApi, setTokenGetter, type UserResponse } from "../api/client";
 import { auth } from "../firebase";
+import { CURRENT_PASSWORD_WRONG, USERNAME_TAKEN } from "./accountRules";
 import {
   clearLastActivity,
   useInactivityTimeout,
@@ -43,6 +48,21 @@ function clearStored() {
   clearLastActivity();
 }
 
+/** Read the application admin claim from a Firebase ID token (JWT). */
+export function tokenHasAdminClaim(token: string | null | undefined): boolean {
+  if (!token) return false;
+  try {
+    const segment = token.split(".")[1];
+    if (!segment) return false;
+    const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded)) as { admin?: unknown };
+    return payload.admin === true;
+  } catch {
+    return false;
+  }
+}
+
 /* Map a Firebase Auth error code to a user-facing message */
 function firebaseAuthErrorMessage(err: unknown): string {
   const code =
@@ -57,6 +77,8 @@ function firebaseAuthErrorMessage(err: unknown): string {
       return "Password must be at least 12 characters and include an uppercase letter, a lowercase letter, a number, and a special character.";
     case "auth/invalid-email":
       return "Please enter a valid email address.";
+    case "auth/missing-email":
+      return "Enter your email address to continue.";
     case "auth/invalid-credential":
     case "auth/wrong-password":
     case "auth/user-not-found":
@@ -71,16 +93,16 @@ function firebaseAuthErrorMessage(err: unknown): string {
 }
 
 export interface Profile {
-  firstName: string;
-  lastName: string;
+  username: string;
   email: string;
-  phone: string;
 }
 
 export interface AuthState {
   user: UserResponse | null;
   token: string | null;
   profile: Profile;
+  /** True when the Firebase ID token carries `admin: true`. */
+  isAdmin: boolean;
   loading: boolean;
   saving: boolean;
   error: string;
@@ -88,30 +110,25 @@ export interface AuthState {
 }
 
 export interface AuthActions {
-  signUp: (
-    email: string,
-    password: string,
-    displayName?: string,
-  ) => Promise<void>;
+  signUp: (email: string, password: string, username: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: (opts?: { reason?: "manual" | "inactivity" }) => Promise<void>;
   updateProfile: (next: Profile) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   clearError: () => void;
 }
 
 function emptyProfile(): Profile {
-  return { firstName: "", lastName: "", email: "", phone: "" };
+  return { username: "", email: "" };
 }
 
 function buildProfile(user: UserResponse | null): Profile {
   if (!user) return emptyProfile();
-  const names = (user.display_name || "").split(" ");
   return {
-    firstName: user.first_name || names[0] || "",
-    lastName: user.last_name || names.slice(1).join(" ") || "",
+    username: user.username || "",
     email: user.email || "",
-    phone: user.phone || "",
   };
 }
 
@@ -120,7 +137,7 @@ function applyUser(
   fallback?: Profile | UserResponse | null,
 ): UserResponse {
   const fb =
-    fallback && "firstName" in fallback
+    fallback && !("user_id" in fallback)
       ? fallback
       : fallback
         ? buildProfile(fallback)
@@ -128,9 +145,7 @@ function applyUser(
   return {
     ...user,
     email: user.email || fb.email || "",
-    first_name: user.first_name || fb.firstName || "",
-    last_name: user.last_name || fb.lastName || "",
-    phone: user.phone || fb.phone || "",
+    username: user.username || fb.username || "",
   };
 }
 
@@ -145,7 +160,6 @@ export function useAuth(): AuthState & AuthActions {
   const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState(
     DEFAULT_TIMEOUT_MINUTES,
   );
-
   useEffect(() => {
     setTokenGetter(() => {
       try {
@@ -262,18 +276,24 @@ export function useAuth(): AuthState & AuthActions {
   );
 
   const signUp = useCallback(
-    async (email: string, password: string, displayName?: string) => {
+    async (email: string, password: string, username: string) => {
       setLoading(true);
       setError("");
       try {
+        // Early check so a taken name is caught before the account exists.
+        // The backend claims the name for real on the first verified login.
+        const check = await authApi.usernameAvailable(username);
+        if (check.error) throw new Error(check.error);
+        if (!check.data?.available) {
+          throw new Error(check.data?.detail || USERNAME_TAKEN);
+        }
         const credential = await createUserWithEmailAndPassword(
           auth,
           email,
           password,
         );
-        if (displayName) {
-          await updateFirebaseProfile(credential.user, { displayName });
-        }
+        // Carried to the backend as the display name on first sync
+        await updateFirebaseProfile(credential.user, { displayName: username });
         try {
           await sendEmailVerification(credential.user);
         } catch {
@@ -364,10 +384,8 @@ export function useAuth(): AuthState & AuthActions {
       const res = await authApi.updateProfile(
         user.user_id,
         {
-          first_name: next.firstName,
-          last_name: next.lastName,
+          username: next.username,
           email: next.email,
-          phone: next.phone,
         },
         token,
       );
@@ -381,11 +399,9 @@ export function useAuth(): AuthState & AuthActions {
       const updatedUser = applyUser(
         res.data || {
           ...user,
-          display_name: `${next.firstName} ${next.lastName}`.trim(),
+          display_name: next.username,
           email: next.email,
-          first_name: next.firstName,
-          last_name: next.lastName,
-          phone: next.phone,
+          username: next.username,
         },
         next,
       );
@@ -412,6 +428,60 @@ export function useAuth(): AuthState & AuthActions {
     }
   }, []);
 
+  const sendPasswordReset = useCallback(async (email: string) => {
+    try {
+      await sendPasswordResetEmail(auth, email);
+    } catch (err) {
+      const code =
+        err && typeof err === "object" && "code" in err
+          ? String((err as { code: unknown }).code)
+          : "";
+      // Same outcome as a real account so the page can't be used to probe
+      // which emails are registered.
+      if (code === "auth/user-not-found") return;
+      throw new Error(firebaseAuthErrorMessage(err));
+    }
+  }, []);
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      const fbUser = auth.currentUser;
+      if (!fbUser?.email || fbUser.uid !== user?.user_id) {
+        throw new Error("Please log in again to change your password.");
+      }
+      try {
+        // Firebase only allows a password change right after signing in,
+        // and this also proves the current password.
+        await reauthenticateWithCredential(
+          fbUser,
+          EmailAuthProvider.credential(fbUser.email, currentPassword),
+        );
+      } catch (err) {
+        const code =
+          err && typeof err === "object" && "code" in err
+            ? String((err as { code: unknown }).code)
+            : "";
+        if (code === "auth/invalid-credential" || code === "auth/wrong-password") {
+          throw new Error(CURRENT_PASSWORD_WRONG);
+        }
+        throw new Error(firebaseAuthErrorMessage(err));
+      }
+      try {
+        await updatePassword(fbUser, newPassword);
+        // The change revokes older tokens and the backend checks revocation,
+        // so swap in a fresh one before the next API call.
+        const idToken = await fbUser.getIdToken(true);
+        sessionStorage.setItem(TOKEN_KEY, idToken);
+        setTokenGetter(() => idToken);
+        setToken(idToken);
+        if (user) saveStored(idToken, user);
+      } catch (err) {
+        throw new Error(firebaseAuthErrorMessage(err));
+      }
+    },
+    [user],
+  );
+
   // Inactivity auto-logout
   useInactivityTimeout(
     Boolean(user && token),
@@ -425,6 +495,7 @@ export function useAuth(): AuthState & AuthActions {
     user,
     token,
     profile,
+    isAdmin: tokenHasAdminClaim(token),
     loading,
     saving,
     error,
@@ -434,6 +505,8 @@ export function useAuth(): AuthState & AuthActions {
     signOut,
     updateProfile,
     resendVerificationEmail,
+    sendPasswordReset,
+    changePassword,
     clearError,
   };
 }

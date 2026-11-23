@@ -1,11 +1,15 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
+import { ChangePasswordModal } from '../components/ChangePasswordModal'
 import { useAppState } from '../state/AppState'
-import { Alert, Button, Card, TextField } from '../components/ui'
+import { USERNAME_RULE, USERNAME_TAKEN, isValidUsername } from '../state/accountRules'
+import { Alert, Button, Card, TextField, Toast } from '../components/ui'
 
-/* Profile page — editable fields synced to backend.
-   After login, user lands here first. */
+const TOAST_MS = 3000
+
+/* Profile page: username and email synced to the backend, plus a password
+   change. Figma: section "Profile redesign (Nat)". */
 export const Profile: React.FC = () => {
   const navigate = useNavigate()
   const { profile, updateProfile, signOut, loading, saving, error, clearError } = useAppState()
@@ -13,11 +17,27 @@ export const Profile: React.FC = () => {
   const [dirty, setDirty] = useState(false)
   const [savedNote, setSavedNote] = useState(false)
   const [localError, setLocalError] = useState('')
+  const [usernameError, setUsernameError] = useState('')
+  const [toast, setToast] = useState('')
+  const [changingPassword, setChangingPassword] = useState(false)
+  const toastTimer = useRef<number>()
   const busy = loading || saving
 
   useEffect(() => {
     if (!dirty) setDraft(profile)
   }, [profile, dirty])
+
+  useEffect(() => () => window.clearTimeout(toastTimer.current), [])
+
+  const showToast = (message: string) => {
+    setToast(message)
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(''), TOAST_MS)
+  }
+
+  /* Compare values, not keystrokes: typing a field back to its saved value
+     leaves nothing to save. */
+  const changed = (Object.keys(draft) as (keyof typeof draft)[]).some((k) => draft[k] !== profile[k])
 
   const set = (key: keyof typeof draft) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value
@@ -25,17 +45,31 @@ export const Profile: React.FC = () => {
     setDirty(true)
     setSavedNote(false)
     setLocalError('')
+    setUsernameError('')
     clearError()
   }
 
   const save = async () => {
     setLocalError('')
+    const username = draft.username.trim()
+    if (!isValidUsername(username)) {
+      setUsernameError(USERNAME_RULE)
+      return
+    }
     try {
-      await updateProfile(draft)
+      await updateProfile({ ...draft, username })
       setDirty(false)
       setSavedNote(true)
+      showToast('Changes saved')
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Could not save profile.')
+      const message = err instanceof Error ? err.message : 'Could not save profile.'
+      // Keep the taken-name message on the field it's about
+      if (message === USERNAME_TAKEN) {
+        setUsernameError(message)
+        clearError()
+      } else {
+        setLocalError(message)
+      }
     }
   }
 
@@ -45,43 +79,79 @@ export const Profile: React.FC = () => {
   }
 
   const displayError = localError || error
-
-  const fullName = `${draft.firstName || profile.firstName} ${draft.lastName || profile.lastName}`.trim()
-  const initials = fullName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]!.toUpperCase())
-    .join('')
+  const initial = profile.username.charAt(0).toUpperCase()
+  const status = changed ? 'Unsaved changes' : savedNote ? 'Saved just now' : 'No unsaved changes'
 
   return (
     <AppShell>
-      <div className="profile-head">
-        <div className="profile-avatar" aria-hidden="true">{initials}</div>
-        <h1 className="profile-name">{fullName || 'Your profile'}</h1>
-      </div>
+      {toast && <Toast message={toast} />}
 
-      <Card className="profile-card" padding="lg">
-        <TextField variant="filled" id="firstName" label="First Name" value={draft.firstName} onChange={set('firstName')} disabled={busy} autoComplete="given-name" />
-        <TextField variant="filled" id="lastName" label="Last Name" value={draft.lastName} onChange={set('lastName')} disabled={busy} autoComplete="family-name" />
-        <TextField variant="filled" id="email" type="email" label="Email" value={draft.email} onChange={set('email')} disabled={busy} autoComplete="email" />
-        <TextField variant="filled" id="phone" type="tel" label="Phone Number" value={draft.phone} onChange={set('phone')} disabled={busy} autoComplete="tel" />
-      </Card>
+      <div className="profile">
+        <div className="profile-head">
+          <div className="profile-avatar">
+            <span aria-hidden="true">{initial}</span>
+          </div>
+          <div className="profile-identity">
+            <h1 className="profile-name">{profile.username || 'Your profile'}</h1>
+            {profile.email && <p className="profile-email">{profile.email}</p>}
+          </div>
+          <Button variant="ghost" size="lg" className="profile-logout" onClick={logOut} disabled={busy}>
+            Log out
+          </Button>
+        </div>
 
-      <div className="profile-footer">
-        <div className="profile-status">
-          {savedNote && !displayError && <Alert tone="success">Profile updated</Alert>}
+        <Card className="profile-card" padding="md">
+          <div className="profile-card__head">
+            <h2>Personal information</h2>
+            <p>Your username and email.</p>
+          </div>
+
+          <div className="profile-fields">
+            <TextField
+              variant="filled"
+              id="username"
+              label="Username"
+              value={draft.username}
+              onChange={set('username')}
+              error={usernameError}
+              disabled={busy}
+              autoComplete="nickname"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <TextField variant="filled" id="email" type="email" label="Email" value={draft.email} onChange={set('email')} disabled={busy} autoComplete="email" />
+          </div>
+
           {displayError && <Alert tone="error">{displayError}</Alert>}
-        </div>
-        <div className="profile-actions">
-          <Button variant="ghost" size="lg" onClick={save} disabled={busy} loading={saving}>
-            {saving ? 'Saving…' : 'Save changes'}
+
+          <div className="profile-card__footer">
+            <p className={savedNote && !changed ? 'profile-status profile-status--saved' : 'profile-status'}>{status}</p>
+            <Button size="lg" onClick={save} disabled={busy || !changed} loading={saving}>
+              {saving ? 'Saving…' : 'Save changes'}
+            </Button>
+          </div>
+        </Card>
+
+        <Card className="profile-card profile-password" padding="md">
+          <div className="profile-card__head">
+            <h2>Password</h2>
+            <p>Change the password you use to log in.</p>
+          </div>
+          <Button variant="ghost" size="lg" onClick={() => setChangingPassword(true)} disabled={busy}>
+            Change password
           </Button>
-          <Button size="lg" onClick={logOut} disabled={busy}>
-            Log Out
-          </Button>
-        </div>
+        </Card>
       </div>
+
+      {changingPassword && (
+        <ChangePasswordModal
+          onClose={() => setChangingPassword(false)}
+          onChanged={() => {
+            setChangingPassword(false)
+            showToast('Password updated')
+          }}
+        />
+      )}
     </AppShell>
   )
 }
