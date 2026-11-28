@@ -12,6 +12,7 @@ import {
   type GridStats,
   type LearnAsset,
   type LearnCell,
+  type LearnMeaningDetail,
   type LearnSignal,
 } from "../learn/types";
 import deepfakeData from "../data/learn/fake-image.json";
@@ -42,10 +43,73 @@ const stats = {
   edges: gridStats(asset.edge_grid),
 };
 
+// Formats a stat for inline use in the explanation copy below, e.g. {fmt(stats.ela.median)}
+function fmt(value: number): string {
+  return value.toFixed(2);
+}
+
+interface SignalSummary {
+  flaggedCount: number;
+  totalCount: number;
+  extreme: LearnMeaningDetail & { row: number; col: number };
+}
+
+/** Scans every block in a grid and summarizes how many are flagged, plus the single most extreme one. */
+function summarizeSignal(
+  grid: number[][],
+  signalStats: GridStats,
+): SignalSummary {
+  let flaggedCount = 0;
+  let extreme: (LearnMeaningDetail & { row: number; col: number }) | null =
+    null;
+
+  for (let row = 0; row < grid.length; row++) {
+    for (let col = 0; col < grid[row].length; col++) {
+      const detail = describeMeaningDetail(grid, row, col, signalStats);
+      if (detail.tone === "flagged") {
+        flaggedCount++;
+        if (!extreme || detail.deviation > extreme.deviation) {
+          extreme = { ...detail, row, col };
+        }
+      }
+    }
+  }
+
+  return {
+    flaggedCount,
+    totalCount: grid.length * (grid[0]?.length ?? 0),
+    extreme: extreme ?? {
+      ...describeMeaningDetail(grid, 0, 0, signalStats),
+      row: 0,
+      col: 0,
+    },
+  };
+}
+
+const signalSummaries: Record<LearnSignal, SignalSummary> = {
+  ela: summarizeSignal(asset.ela_grid, stats.ela),
+  noise: summarizeSignal(asset.noise_grid, stats.noise),
+  edges: summarizeSignal(asset.edge_grid, stats.edges),
+};
+
 export const Learn: React.FC = () => {
   const [pinnedCell, setPinnedCell] = useState<LearnCell | null>(null);
   const [hoverCell, setHoverCell] = useState<LearnCell | null>(null);
   const [activeSignal, setActiveSignal] = useState<LearnSignal>("ela");
+
+  // Pins a specific block (0-indexed) and switches to the signal it's discussed
+  // under, so explanation text can link directly to the block it's describing.
+  const jumpToCell = (row: number, col: number, signal: LearnSignal) => {
+    setActiveSignal(signal);
+    setPinnedCell({
+      row,
+      col,
+      ela: asset.ela_grid[row][col],
+      noise: asset.noise_grid[row][col],
+      edges: asset.edge_grid[row][col],
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return (
     <AppShell>
@@ -65,52 +129,6 @@ export const Learn: React.FC = () => {
             activeSignal={activeSignal}
             stats={stats}
           />
-
-          {/* <div className="learn-explain">
-            <div className="forensics-section">
-              <h4>ELA (block mean diff)</h4>
-              <p>
-                ELA (Error Level Analysis) measures how much a region's
-                brightness shifts when the photo is resaved at a slightly
-                different JPEG quality. An untouched camera photo usually shows
-                this near zero almost everywhere. Here, though, the typical
-                block sits at {fmt(stats.ela.median)}, and 90% of the image is
-                below {fmt(stats.ela.p90)} — a consistently elevated baseline
-                across most of the frame, rather than just a few edited patches,
-                which can mean this file went through an extra recompression or
-                regeneration pass that a single genuine camera capture wouldn't
-                show.
-              </p>
-            </div>
-
-            <div className="forensics-section">
-              <h4>Noise (block variance)</h4>
-              <p>
-                In this image, noise variance tops out at {fmt(stats.noise.max)}{" "}
-                (mean {fmt(stats.noise.mean)}, median {fmt(stats.noise.median)}
-                ). Real camera photos typically show much higher peaks in richly
-                textured areas — hair, fabric, skin pores — often reaching into
-                the tens of thousands for a detailed photo. A ceiling this low
-                across an entire image is a common side effect of AI image
-                generation or heavy smoothing: generative models tend to
-                under-produce the fine sensor-level texture a real camera
-                captures.
-              </p>
-            </div>
-
-            <div className="forensics-section">
-              <h4>Edge density (gradient magnitude)</h4>
-              <p>
-                Edge density here ({fmt(stats.edges.min)} to{" "}
-                {fmt(stats.edges.max)}, averaging {fmt(stats.edges.mean)}) looks
-                like a normal photo on this signal — sharp boundaries like the
-                hairline and eyes still read as sharp. That&apos;s a useful
-                reminder that no single signal lights up for every kind of
-                manipulation: this image&apos;s biggest tell is the ELA pattern
-                above, not its edges.
-              </p>
-            </div>
-          </div> */}
         </div>
 
         <div className="learn-layout__teach">
@@ -316,6 +334,156 @@ export const Learn: React.FC = () => {
             })()}
           </div>
         </div>
+      </div>
+
+      <div className="learn-summary">
+        <table className="learn-summary__table">
+          <thead>
+            <tr>
+              <th>Signal</th>
+              <th>Flagged blocks</th>
+              <th>Where's the most extreme example?</th>
+              <th>What did we measure there?</th>
+              <th>What's normal nearby?</th>
+              <th>Typical variation between neighbors</th>
+            </tr>
+          </thead>
+          <tbody>
+            {SIGNALS.map((signal) => {
+              const { flaggedCount, totalCount, extreme } =
+                signalSummaries[signal];
+              return (
+                <tr key={signal}>
+                  <td>{LEARN_SIGNAL_LABELS[signal]}</td>
+                  <td>
+                    {flaggedCount} / {totalCount}
+                  </td>
+                  <td>
+                    row {extreme.row + 1}, col {extreme.col + 1}
+                  </td>
+                  <td>{extreme.value.toFixed(2)}</td>
+                  <td>{extreme.localMedian.toFixed(2)}</td>
+                  <td>{extreme.denominator.toFixed(2)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="learn-explain">
+        {activeSignal === "ela" && (
+          <div className="forensics-section">
+            <h3>How are Error Level Analysis (ELA) Values Calculated</h3>
+            <br />
+            <p>
+              To calculate Error Level Analysis (ELA), the image is re-saved as
+              a JPEG file at quality 90, a process called re-compression. Each
+              pixel is then compared with the corresponding pixel in the
+              original image to measure how much its colour values changed
+              across the three colour channels (RGB). Next, the image is divided
+              into 16×16 pixel blocks, and the average pixel difference is
+              calculated for each block. This lets us see areas that changed
+              when the image was re-compressed.
+            </p>
+            <br />
+            <h3>What do the highlighted areas mean?</h3>
+            <br />
+            <p>
+              In the image above, we can see many areas with unusually high or
+              low ELA values compared with their neighboring blocks. These
+              outliers are scattered throughout the image of being concentrated
+              in one specific area. This suggests that ELA cannot identify an
+              obvious area in the image that has been edited/modifed based on
+              this pattern alone. Scattered outliers can occur naturally because
+              of differences in image texture, detail, and JPEG compression. For
+              example, the waves, sky, and other parts of the background may
+              respond differently when the image is recompressed.
+            </p>
+            <br />
+            <h3>Why are there high outliers near the headphones?</h3>
+            <br />
+            <p>
+              We can also see several high ELA outliers around the headphones (
+              <button
+                type="button"
+                className="learn-explain__link"
+                onClick={() => jumpToCell(76, 182, "ela")}
+              >
+                rows 77–98, columns 177–199
+              </button>
+              ). One possible explanation is the sharp contrast between the
+              bright orange headphones and the surrounding dark hair and skin.
+              JPEG compression can introduce larger pixel differences near these
+              sharp boundaries. Unusual ELA values can sometimes appear around
+              digitally inserted or modified objects, but they can also occur
+              naturally. Therefore, these outliers may be worth examining
+              further, but they are not enough to conclude that the headphones
+              were edited into the image.
+            </p>
+          </div>
+        )}
+
+        {activeSignal === "noise" && (
+          <div className="forensics-section">
+            <h4>What is Noise Residual Analysis?</h4>
+            <p>
+              Digital photographs contain tiny variations in pixel values, often
+              called "noise". Noise can come from the camera, lighting
+              conditions, or from image processing (a.k.a., edits).
+            </p>
+            <p>
+              To analyze these variations, our tool converts the image to
+              grayscale (removes color) and creates a smoother version using a
+              denoising filter. It then subtracts this smoother version from the
+              original image. The differences left behind are called a "noise
+              residual". Then, the image is divided into 16×16 pixel blocks, and
+              the tool calculates how much these residual values vary within
+              each block.
+            </p>
+            <br />
+            <h4>What do the highlighted/flagged areas mean?</h4>
+            <p>
+              In the image above, the red squares highlight blocks with
+              unusually high noise-residual variance compared with nearby
+              blocks. Notice that many flagged areas appear around the person's
+              hair, face, headphones, and jacket. These areas contain fine
+              details and sharp boundaries, which can naturally create unusual
+              results when the denoising filter processes the image.
+            </p>
+            <br />
+            <h4>Could these areas indicate editing?</h4>
+            <br />
+            <p>
+              It could be an good indicator. Manual edits can change the small
+              details and noise patterns within an image.
+            </p>
+            <p>
+              For example, pasting a person into another background may create
+              different noise patterns between the person and the surrounding
+              scene. There's a good chance that the person in the image was
+              added on top of the background as there is some unusual noise
+              happening around the edges. Additionally, you can see that there
+              are areas that should be more uniform, such as the face area, that
+              have been flagged. Normally, areas that have the same texture, do
+              not have small, fine details, etc. would not have this many
+              outliers. This could potentially indicate that some smoothing or
+              retouching was done to the man's face.
+            </p>
+            <br />
+            <h4>Could these areas indicate editing?</h4>
+          </div>
+        )}
+
+        {activeSignal === "edges" && (
+          <div className="forensics-section">
+            <h4>Edge density (gradient magnitude)</h4>
+            <p>
+              ranges from {fmt(stats.edges.min)} to {fmt(stats.edges.max)},
+              averaging {fmt(stats.edges.mean)}.
+            </p>
+          </div>
+        )}
       </div>
     </AppShell>
   );
