@@ -43,11 +43,6 @@ const stats = {
   edges: gridStats(asset.edge_grid),
 };
 
-// Formats a stat for inline use in the explanation copy below, e.g. {fmt(stats.ela.median)}
-function fmt(value: number): string {
-  return value.toFixed(2);
-}
-
 interface SignalSummary {
   flaggedCount: number;
   totalCount: number;
@@ -114,7 +109,7 @@ export const Learn: React.FC = () => {
   return (
     <AppShell>
       <PageHeader
-        title="Interactive Forensics"
+        title="Sample Forensics"
         subtitle="Learn how to understand the flagged areas in the forensics section."
       />
 
@@ -426,7 +421,8 @@ export const Learn: React.FC = () => {
 
         {activeSignal === "noise" && (
           <div className="forensics-section">
-            <h4>What is Noise Residual Analysis?</h4>
+            <h3>What is Noise Residual Analysis?</h3>
+            <br />
             <p>
               Digital photographs contain tiny variations in pixel values, often
               called "noise". Noise can come from the camera, lighting
@@ -442,7 +438,8 @@ export const Learn: React.FC = () => {
               each block.
             </p>
             <br />
-            <h4>What do the highlighted/flagged areas mean?</h4>
+            <h3>What do the highlighted/flagged areas mean?</h3>
+            <br />
             <p>
               In the image above, the red squares highlight blocks with
               unusually high noise-residual variance compared with nearby
@@ -452,7 +449,7 @@ export const Learn: React.FC = () => {
               results when the denoising filter processes the image.
             </p>
             <br />
-            <h4>Could these areas indicate editing?</h4>
+            <h3>Could these areas indicate editing?</h3>
             <br />
             <p>
               It could be an good indicator. Manual edits can change the small
@@ -470,17 +467,122 @@ export const Learn: React.FC = () => {
               outliers. This could potentially indicate that some smoothing or
               retouching was done to the man's face.
             </p>
-            <br />
-            <h4>Could these areas indicate editing?</h4>
           </div>
         )}
 
         {activeSignal === "edges" && (
           <div className="forensics-section">
-            <h4>Edge density (gradient magnitude)</h4>
+            <h3>How does Edge / Gradient Density work?</h3>
+            <br />
             <p>
-              ranges from {fmt(stats.edges.min)} to {fmt(stats.edges.max)},
-              averaging {fmt(stats.edges.mean)}.
+              Our tool takes the image and converts it to grayscale (removes
+              color) and measures how the brightness changes from one pixel to
+              the next, both horizontally (left and right of the pixel), and
+              vertically (above and below the pixel).
+              <br />
+              <br />
+              When you have a sharp change in brightness...
+              <br />
+              &nbsp;&nbsp;&nbsp;- horizontally: means the image has a vertical
+              edge
+              <br />
+              &nbsp;&nbsp;&nbsp;- vertically: means the image has a horizontal
+              edge
+              <br />
+              <br />
+              Once it combines the horizontal and vertical values together at
+              every pixel, it can figure out how strong the edge is at that
+              pixel.
+              <br />
+              &nbsp;&nbsp;&nbsp;- low value: area is smooth and flat (no edge)
+              <br />
+              &nbsp;&nbsp;&nbsp;- high value: area has a sharp boundary or fine
+              detail (edge detected)
+              <br />
+              <br />
+              In the image above, you can hover over the edges of the jacket and
+              see that the edge density is higher than the surrounding areas.
+            </p>
+            <br />
+            <h3>
+              Why isn't the horizon in the background detected (not flagged) and
+              what does it mean?
+            </h3>
+            <br />
+            <p>
+              Watch what happens to the edge density as you move down through
+              the background, from empty sky, across the horizon, into the open
+              water. High up, away from the horizon where the sky and water
+              meet, the sky is about as flat as this image gets (
+              <button
+                type="button"
+                className="learn-explain__link"
+                onClick={() => jumpToCell(96, 20, "edges")}
+              >
+                row 97, column 21
+              </button>
+              ). Then, right around the horizon line, the value climbs
+              noticeably (
+              <button
+                type="button"
+                className="learn-explain__link"
+                onClick={() => jumpToCell(128, 20, "edges")}
+              >
+                row 129, column 21
+              </button>
+              ). But notice that the value doesn't drop back down once you're
+              past the horizon, and out in the open water, which is well below
+              the horizon. The value stays just as high, if not higher (
+              <button
+                type="button"
+                className="learn-explain__link"
+                onClick={() => jumpToCell(200, 20, "edges")}
+              >
+                row 201, column 21
+              </button>
+              ,{" "}
+              <button
+                type="button"
+                className="learn-explain__link"
+                onClick={() => jumpToCell(224, 20, "edges")}
+              >
+                row 225, column 21
+              </button>
+              ). So, the edge density doesn't just spike at the horizon and then
+              drop back down to show that there's a horizontal edge there. It
+              shows that the sky is the only truly flat area since the horizon
+              and the ripples on the water produce a glare on the water which
+              create fine textures that are similar to the horizon itself.
+            </p>
+            <p>
+              The key point here, is that none of the background gets flagged as
+              unusual because the rise from sky to horizon to water is gradual
+              and spread over dozens of blocks, so each block still looks almost
+              identical to its immediate neighbors.
+            </p>
+            <br />
+            <h3>Could these areas indicate editing?</h3>
+            <br />
+            <p>
+              Not necessarily. This can be due to the photographer using a
+              shallow depth of field, a setting that they can change on their
+              cameras to create this smooth, blurred out effect. An edited
+              image, on the other hand, may have a flagged area that has a sharp
+              edge or blurred out edge that is not consistent with the
+              surrounding blocks.
+            </p>
+            <p>
+              Edge density becomes a more useful clue when it looks{" "}
+              <em>wrong</em> for the scene, so a cutout pasted onto a blurred
+              background often keeps an unnaturally crisp, clean edge instead of
+              picking up the same blur falloff as its surroundings, or a blended
+              seam can leave a patch of unnaturally smooth edges where real
+              detail should be.
+              <br />
+              One possibility for this image is that the person could have also
+              been pasted into the background and the edges around the person
+              could have been smoothed out in order to blend the person into the
+              background.
             </p>
           </div>
         )}
