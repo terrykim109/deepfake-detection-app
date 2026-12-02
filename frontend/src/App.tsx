@@ -9,6 +9,7 @@ import { CreateAccount } from './pages/CreateAccount'
 import { VerifyEmail } from './pages/VerifyEmail'
 import { Profile } from './pages/Profile'
 import { ForgotPassword } from './pages/ForgotPassword'
+import { Home } from './pages/Home'
 import { Upload } from './pages/Upload'
 import { History } from './pages/History'
 import { Results } from './pages/Results'
@@ -40,14 +41,14 @@ const RequireAdmin: React.FC<{ children: React.ReactElement }> = ({ children }) 
 const RedirectIfAuth: React.FC<{ children: React.ReactElement }> = ({ children }) => {
   const { user, loading } = useAppState()
   if (loading) return <FullPageSpinner />
-  return user ? <Navigate to="/profile" replace /> : children
+  return user ? <Navigate to="/home" replace /> : children
 }
 
-/* The landing page is only for visitors; signed-in users start on Analyze */
+/* The landing page is only for visitors; signed-in users start on Home */
 const LandingOrApp: React.FC = () => {
   const { user, loading } = useAppState()
   if (loading) return <FullPageSpinner />
-  return user ? <Navigate to="/upload" replace /> : <Landing />
+  return user ? <Navigate to="/home" replace /> : <Landing />
 }
 
 /* ─── Router ─── */
@@ -57,6 +58,7 @@ const AppRoutes: React.FC = () => (
     <Route path="/create-account" element={<RedirectIfAuth><CreateAccount /></RedirectIfAuth>} />
     <Route path="/verify-email" element={<RedirectIfAuth><VerifyEmail /></RedirectIfAuth>} />
     <Route path="/forgot-password" element={<RedirectIfAuth><ForgotPassword /></RedirectIfAuth>} />
+    <Route path="/home" element={<RequireAuth><Home /></RequireAuth>} />
     <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
     <Route path="/upload" element={<RequireAuth><Upload /></RequireAuth>} />
     <Route path="/results" element={<RequireAuth><Results /></RequireAuth>} />

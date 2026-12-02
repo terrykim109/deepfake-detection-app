@@ -511,3 +511,61 @@
   .ui-settings { position: static; }
   .ui-settings__panel { position: fixed; left: var(--space-4); right: var(--space-4); top: clamp(64px, 6vw, 80px); width: auto; }
 }
+
+/* ───────────── Account dropdown (components/AccountMenu) ───────────── */
+.ui-account-menu { position: relative; display: flex; }
+
+.ui-account-menu__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-2));
+  z-index: 40;
+  min-width: 11.5rem;
+  background: var(--surface);
+  border: 1px solid var(--borders);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text);
+}
+
+.ui-account-menu__item {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.ui-account-menu__item:hover {
+  background: var(--subtle-bg);
+}
+
+.ui-account-menu__item--danger {
+  color: var(--error);
+}
+
+.ui-account-menu__item--danger:hover {
+  background: var(--alert-error-bg);
+  color: var(--alert-error-fg);
+}
+
+.ui-account-menu__item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 767px) {
+  .ui-account-menu { position: static; }
+  .ui-account-menu__panel { position: fixed; left: var(--space-4); right: var(--space-4); top: clamp(64px, 6vw, 80px); min-width: 0; }
+}

@@ -1,7 +1,7 @@
 import asyncio
 import os
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import JSONResponse
 
 from analysis_limits import (
@@ -11,7 +11,12 @@ from analysis_limits import (
     mark_analysis_started,
 )
 from auth_dependency import get_current_user
-from analysis_tracking import complete_analysis_request, create_analysis_request
+from analysis_tracking import (
+    complete_analysis_request,
+    create_analysis_request,
+    get_user_analysis_records,
+    summarize_user_analyses,
+)
 from config import PUBLIC_BASE_URL
 from detection import DetectionError, get_detector
 from forensics import run_forensics
@@ -46,6 +51,23 @@ def _public_base(request: Request) -> str:
 @router.get("/analysis/usage")
 async def analysis_usage(user: dict = Depends(get_current_user)):
     return get_usage(user["uid"])
+
+
+@router.get("/analysis/dashboard")
+async def analysis_dashboard(
+    limit: int = Query(5, ge=1, le=20),
+    user: dict = Depends(get_current_user),
+):
+    """Return ownership-scoped statistics and recent analyses for the signed-in user."""
+    uid = user["uid"]
+    try:
+        records = get_user_analysis_records(uid)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not load your dashboard right now. Please try again.",
+        ) from exc
+    return summarize_user_analyses(records, recent_limit=limit)
 
 
 @router.post("/analysis/validate")
@@ -288,6 +310,11 @@ async def run_analysis(
             provider=detection.provider,
             reverse_search_status=online_search.get("status"),
             forensics_status="ok" if forensics_ok else "failed",
+            result_id=result_id,
+            file_name=filename or "upload",
+            verdict=detection.verdict,
+            verdict_label=detection.verdict_label,
+            summary=detection.summary,
         )
         result_payload = {
             "id": result_id,

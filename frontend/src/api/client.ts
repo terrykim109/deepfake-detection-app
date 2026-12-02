@@ -146,6 +146,30 @@ export interface AnalysisUsage {
   remaining_24h: number
 }
 
+export interface DashboardStats {
+  totalAnalyzed: number
+  flaggedManipulated: number
+  noStrongIndicators: number
+  unclassifiedCompleted: number
+}
+
+export interface DashboardRecentAnalysis {
+  id: string
+  requestId: string | null
+  resultId: string | null
+  fileName: string | null
+  verdict: 'real' | 'warn' | 'fake' | null
+  verdictLabel: string | null
+  confidence: number | null
+  summary: string | null
+  createdAt: string | null
+}
+
+export interface AnalysisDashboardResponse {
+  stats: DashboardStats
+  recentAnalyses: DashboardRecentAnalysis[]
+}
+
 export interface TempImageInfo {
   image_id: string
   filename?: string
@@ -381,6 +405,9 @@ export const authApi = {
 export const analysisApi = {
   usage: (userId: string) =>
     get<AnalysisUsage>(`/api/analysis/usage?user_id=${encodeURIComponent(userId)}`),
+
+  dashboard: (limit = 5) =>
+    get<AnalysisDashboardResponse>(`/api/analysis/dashboard?limit=${encodeURIComponent(String(limit))}`),
 
   validate: (userId: string, file: File) => {
     const form = new FormData()
