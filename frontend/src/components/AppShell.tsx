@@ -1,7 +1,7 @@
 import React from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
-import { IconButton } from './ui'
+import { AccountMenu } from './AccountMenu'
 import { SettingsMenu } from './SettingsMenu'
 
 export const Logo: React.FC<{ to?: string }> = ({ to = '/' }) => (
@@ -32,13 +32,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <Logo to="/home" />
         <div className="app-header__actions">
           <SettingsMenu />
-          <IconButton
-            className="app-account"
-            icon="/assets/account-circle.svg"
-            label="Account"
-            onClick={() => navigate('/profile')}
-            aria-current={pathname.startsWith('/profile') ? 'page' : undefined}
-          />
+          <AccountMenu />
         </div>
       </header>
 
