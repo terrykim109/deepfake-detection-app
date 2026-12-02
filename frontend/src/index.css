@@ -1126,6 +1126,9 @@
   gap: var(--space-6);
   align-items: start;
 }
+.admin-layout__main {
+  min-width: 0;
+}
 .admin-subnav {
   position: sticky;
   top: var(--space-4);
@@ -1247,18 +1250,20 @@
 }
 
 @media (max-width: 767px) {
-  .admin-layout { grid-template-columns: 1fr; }
+  .admin-layout { grid-template-columns: minmax(0, 1fr); }
   .admin-subnav { position: static; }
 }
 
 .admin-sections {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
 }
 .admin-section {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  min-width: 0;
 }
 .admin-section__heading {
   display: flex;
