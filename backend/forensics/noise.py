@@ -27,14 +27,26 @@ def _block_grid(high_pass: np.ndarray) -> np.ndarray:
 
 
 def noise_block_grid(image_bytes: bytes) -> np.ndarray:
-    """Raw per-block noise-variance grid, for the Learn-page precompute script."""
+    """Raw per-block noise-variance grid, for the Learn-page precompute script.
+
+    Unlike analyze_noise() below (which drives the live Results-page endpoint and
+    still uses a Laplacian high-pass), this uses a denoising residual: a denoised
+    copy of the image is subtracted from the original, and block variance is
+    measured on what's left over. The Laplacian overlaps heavily with the
+    Sobel-based edge/gradient signal (both just measure "how much high-frequency
+    detail is here"), so it mostly re-flags sharp edges and texture rather than
+    anything noise-specific. The denoising residual is a meaningfully different,
+    if noisier and slower (seconds, not milliseconds, per image), signal — more
+    appropriate for a one-time offline precompute than a live per-request path.
+    """
     buffer = np.frombuffer(image_bytes, dtype=np.uint8)
     image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("Could not decode image bytes")
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    high_pass = cv2.Laplacian(gray, cv2.CV_64F)
-    return _block_grid(high_pass)
+    denoised = cv2.fastNlMeansDenoising(gray, None, h=10, templateWindowSize=7, searchWindowSize=21)
+    residual = gray.astype(np.float64) - denoised.astype(np.float64)
+    return _block_grid(residual)
 
 
 def analyze_noise(image_bytes: bytes) -> dict[str, Any]:
