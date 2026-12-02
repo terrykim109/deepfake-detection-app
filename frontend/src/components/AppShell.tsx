@@ -10,6 +10,7 @@ export const Logo: React.FC<{ to?: string }> = ({ to = '/' }) => (
   </Link>
 )
 
+const HOME_PATHS = ['/home']
 const ANALYZE_PATHS = ['/upload', '/results']
 const HISTORY_PATHS = ['/history', '/result/']
 const LEARN_PATHS = ['/learn']
@@ -19,6 +20,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const { pathname } = useLocation()
   const { isAdmin } = useAppState()
 
+  const homeActive = HOME_PATHS.some((p) => pathname.startsWith(p))
   const analyzeActive = ANALYZE_PATHS.some((p) => pathname.startsWith(p))
   const historyActive = HISTORY_PATHS.some((p) => pathname.startsWith(p))
   const learnActive = LEARN_PATHS.some((p) => pathname.startsWith(p))
@@ -27,7 +29,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   return (
     <div className="ui-container">
       <header className="app-header">
-        <Logo to="/upload" />
+        <Logo to="/home" />
         <div className="app-header__actions">
           <SettingsMenu />
           <IconButton
@@ -41,6 +43,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </header>
 
       <nav className="nav-bar" aria-label="Main">
+        <button
+          type="button"
+          className="nav-tab"
+          aria-current={homeActive ? 'page' : undefined}
+          onClick={() => navigate('/home')}
+        >
+          Home
+        </button>
         <button
           type="button"
           className="nav-tab"
