@@ -1,20 +1,68 @@
-import React, { useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
-import { StepIndicator } from '../components/StepIndicator'
 import { Modal } from '../components/Modal'
 import { ImageZoom } from '../components/ImageZoom'
 import { OnlineSearchPanel } from '../components/OnlineSearchPanel'
 import { ForensicsPanel } from '../components/ForensicsPanel'
 import { useAppState } from '../state/AppState'
-import { Alert, Button, Card, CheckCircleIcon, PageHeader, ScoreDial, TrashCheckIcon, VerdictBadge } from '../components/ui'
+import { Button, CheckCircleIcon, InfoIcon } from '../components/ui'
+import { cx } from '../components/ui/cx'
 import '../styles/forensicsTest.css'
 
 /* Fixed advisory text required on every result (SDS §4.1.2.7, BR-12 / FR-11). */
 const DISCLAIMER =
   'This tool provides a preliminary screening only. It is not a forensic, legal, academic, or identity-verification authority. Results are estimates and should not be treated as definitive proof. Always verify important media through additional sources.'
 
-/* Figma frame "Image Results" (node 3:4).
+/* Figma option D titles; the backend's labels ("…detected") run to three lines at this size */
+const VERDICT_TITLE = {
+  warn: 'Possible manipulation',
+  fake: 'Likely manipulated',
+  real: 'No signs of manipulation',
+} as const
+
+/** Text cut to `lines` lines, with Read more only when it actually overflows. */
+const ClampedText: React.FC<{
+  lines: number
+  className?: string
+  children: React.ReactNode
+}> = ({ lines, className, children }) => {
+  const ref = useRef<HTMLParagraphElement>(null)
+  const [open, setOpen] = useState(false)
+  const [overflows, setOverflows] = useState(false)
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || open) return
+    const check = () => setOverflows(el.scrollHeight > el.clientHeight + 1)
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [children, open])
+
+  return (
+    <>
+      <p
+        ref={ref}
+        className={cx('result-clamp', open && 'is-open', className)}
+        style={{ '--lines': lines } as React.CSSProperties}
+      >
+        {children}
+      </p>
+      {overflows && (
+        <button type="button" className="result-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? 'Show less' : 'Read more'}
+        </button>
+      )}
+    </>
+  )
+}
+
+/* Figma: "Results — 3 options", option D. Image and flagged areas on the
+   left; verdict, manipulation score and what the models found on the
+   right, then the detailed summary and online search. Forensics stays
+   collapsed below.
 
    After analysis the original image is deleted from our servers (FR-12).
    A session-only local preview remains so the user can inspect/zoom. */
@@ -41,23 +89,26 @@ export const Results: React.FC = () => {
     currentResult.privacyMessage ||
     'Your original image has been deleted from our servers. Only this analysis result was kept.'
 
+  // confidence is the ensemble's manipulation likelihood (0 authentic, 100 manipulated).
+  // A failed detection comes back as 0, which must not read as "looks authentic".
+  const hasScore = !currentResult.detectionError
+  const score = Math.max(0, Math.min(100, Math.round(currentResult.confidence)))
+
   return (
     <AppShell>
-      <PageHeader title="Analysis result" />
+      <h1 className="visually-hidden">Analysis result</h1>
 
-      <Card className="results-card" padding="lg">
-        <div className="results-top">
+      <div className="result-layout">
+        <section className="result-card result-image" aria-labelledby="result-image-title">
+          <header className="result-image__head">
+            <h2 id="result-image-title" className="result-label">
+              Your image
+            </h2>
+            <span className="result-image__file">{currentResult.fileName}</span>
+          </header>
+
           {previewUrl ? (
-            <div className="result-preview">
-              <ImageZoom
-                src={previewUrl}
-                alt={currentResult.fileName}
-                findings={currentResult.findings}
-              />
-              <p className="result-preview-note">
-                Temporary local preview for inspection — not stored on our servers.
-              </p>
-            </div>
+            <ImageZoom src={previewUrl} alt={currentResult.fileName} findings={currentResult.findings} />
           ) : (
             <div className="result-thumb" aria-hidden="true">
               <img className="icon" src="/assets/icon-image.svg" alt="" />
@@ -65,57 +116,99 @@ export const Results: React.FC = () => {
             </div>
           )}
 
-          <div className="results-summary">
-            <VerdictBadge verdict={currentResult.verdict} label={currentResult.verdictLabel} />
-            <p className="results-file">{currentResult.fileName}</p>
+          <div className="result-actions">
+            <Button variant="ghost" size="lg" onClick={analyzeAnother}>
+              Analyze another
+            </Button>
+            <Button size="lg" onClick={save} disabled={alreadySaved}>
+              {alreadySaved ? 'Saved' : 'Save result'}
+            </Button>
           </div>
-        </div>
+        </section>
 
-        <div className="result-body">
-          <div className="result-text result-text--compact">
-            <h2 className="result-text-title">What we found</h2>
-            <p>{currentResult.summary}</p>
-            {currentResult.detectionError ? (
-              <p className="result-text-note">{currentResult.detectionError}</p>
-            ) : null}
-          </div>
-
-          <div className="result-side">
-            <ScoreDial value={currentResult.confidence} verdict={currentResult.verdict} />
-            <div className="results-actions">
-              <Button fullWidth onClick={save} disabled={alreadySaved}>
-                {alreadySaved ? 'Saved' : 'Save result'}
-              </Button>
-              <Button variant="ghost" fullWidth onClick={analyzeAnother}>
-                Analyze another
-              </Button>
+        <div className="result-main">
+          <section
+            className={cx('result-card', 'result-hero', `result-hero--${currentResult.verdict}`)}
+            aria-labelledby="result-verdict"
+          >
+            <div className="result-hero__top">
+              <h2 className="result-label">Result</h2>
+              <span className="result-chip">
+                <InfoIcon />
+                Screening estimate, not proof
+              </span>
             </div>
-          </div>
+
+            <div className="result-hero__verdict">
+              <p id="result-verdict" className="result-verdict">
+                {hasScore ? VERDICT_TITLE[currentResult.verdict] : currentResult.verdictLabel}
+              </p>
+              {hasScore && (
+                <div className="result-score" role="img" aria-label={`Manipulation score: ${score} out of 100`}>
+                  <span className="result-score__number" aria-hidden="true">
+                    {score}
+                    <small>/100</small>
+                  </span>
+                  <span className="result-score__label" aria-hidden="true">
+                    Manipulation score
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {hasScore && (
+              <div className="result-scale" aria-hidden="true">
+                <div className="result-scale__bar">
+                  <span className="result-scale__fill" style={{ width: `${score}%` }} />
+                  <span className="result-scale__marker" style={{ left: `${score}%` }} />
+                </div>
+                <div className="result-scale__ends">
+                  <span>Looks authentic</span>
+                  <span>Looks manipulated</span>
+                </div>
+              </div>
+            )}
+
+            <div className="result-hero__found">
+              <h3 className="result-label">What we found</h3>
+              <ClampedText lines={2} className="result-found">
+                {currentResult.summary}
+              </ClampedText>
+            </div>
+          </section>
+
+          {/* The level summary service and its component (LevelSummary) are on
+              feature/generated-summary. Until that merges, this box shows the
+              controls disabled and generates nothing. */}
+          <section className="result-card result-summary" aria-labelledby="detailed-summary-title">
+            <div className="result-summary__head">
+              <h2 id="detailed-summary-title" className="result-summary__title">
+                Detailed summary
+              </h2>
+              <p className="result-summary__notice">
+                Generating a summary uploads your temporary preview to our server for in-memory forensic checks.
+                Only text findings go to the AI summary service.
+              </p>
+            </div>
+            <div className="result-summary__controls">
+              <label htmlFor="summary-level">Explanation level</label>
+              <select id="summary-level" className="result-summary__select" defaultValue="beginner" disabled>
+                <option value="beginner">Beginner</option>
+                <option value="intermediate">Intermediate</option>
+                <option value="technical">Technical</option>
+              </select>
+              <button type="button" className="result-summary__generate" disabled>
+                Generate summary
+              </button>
+            </div>
+            <p className="result-summary__status" role="status">
+              Summary generation isn’t connected yet.
+            </p>
+          </section>
+
+          <OnlineSearchPanel data={currentResult.onlineSearch} />
         </div>
-
-        <OnlineSearchPanel data={currentResult.onlineSearch} />
-
-        <Alert tone="success" icon={<TrashCheckIcon className="ui-alert__icon" />} className="privacy-note">
-          {privacyText}
-          {previewUrl
-            ? ' A temporary local preview is shown above so you can zoom and inspect details; it is discarded when you leave this screen.'
-            : null}
-          {currentResult.imageDeletedAt ? (
-            <span className="privacy-meta">
-              Deleted at {new Date(currentResult.imageDeletedAt).toLocaleString()}
-              {currentResult.imageStoredAt
-                ? ` · stored at ${new Date(currentResult.imageStoredAt).toLocaleString()}`
-                : ''}
-            </span>
-          ) : null}
-        </Alert>
-
-        <p className="result-disclaimer">{DISCLAIMER}</p>
-
-        <div className="results-steps">
-          <StepIndicator step={3} />
-        </div>
-      </Card>
+      </div>
 
       {currentResult.forensics && (
         <details className="ui-card ui-card--pad-lg forensics-disclosure">
@@ -123,6 +216,10 @@ export const Results: React.FC = () => {
           <ForensicsPanel forensics={currentResult.forensics} />
         </details>
       )}
+
+      <p className="result-fineprint">
+        {privacyText} {DISCLAIMER}
+      </p>
 
       {saved && (
         <Modal

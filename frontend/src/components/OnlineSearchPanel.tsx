@@ -64,7 +64,7 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
     <section className="online-search" aria-labelledby="online-search-title">
       <div className="online-search__header">
         <h2 id="online-search-title" className="online-search__title-heading">
-          Online search
+          Seen online
         </h2>
         {countLabel ? <p className="online-search__count">{countLabel}</p> : null}
       </div>
@@ -120,12 +120,6 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
           ) : null}
         </>
       )}
-
-      <p className="online-search__disclaimer">
-        {data?.disclaimer ||
-          'Online search results do not establish whether an image is authentic.'}{' '}
-        Visually similar results are not exact matches and are not proof of authenticity.
-      </p>
     </section>
   )
 }

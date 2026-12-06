@@ -27,6 +27,9 @@ function mapOnlineSearch(payload?: OnlineSearchPayload | null): OnlineSearchInfo
   }
 }
 
+/* History keeps only this label, so it is how a saved failed run is recognised */
+export const DETECTION_UNAVAILABLE_LABEL = 'Detection unavailable'
+
 /**
  * DFD-02 HTTP adapter: client validation → POST /api/analysis/run
  * (server validates again, temp-stores, runs detection + reverse search, deletes).
@@ -100,7 +103,7 @@ export function createHttpDetector(getUserId: () => string | null): Detector {
           return {
             id: `r_${Date.now()}`,
             verdict: 'warn',
-            verdictLabel: 'Detection unavailable',
+            verdictLabel: DETECTION_UNAVAILABLE_LABEL,
             confidence: 0,
             summary:
               detectionError ||

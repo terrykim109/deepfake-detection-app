@@ -258,20 +258,29 @@ export const ImageZoom: React.FC<ImageZoomProps> = ({ src, alt, findings = [] })
       </div>
 
       {findings.length > 0 ? (
-        <div className="image-zoom__explain" aria-live="polite">
-          {active ? (
-            <>
-              <p className="image-zoom__explain-label">{active.label}</p>
-              <p className="image-zoom__explain-body">{active.explanation}</p>
-              <p className="image-zoom__explain-note">
-                Model-suggested cue — not definitive proof. Click a marked area to zoom into it.
-              </p>
-            </>
-          ) : (
-            <p className="image-zoom__explain-body">
-              Click a numbered region to zoom in and see why it may look manipulated.
-            </p>
-          )}
+        <div className="image-zoom__areas">
+          <p className="image-zoom__areas-label">Areas to check</p>
+          <div className="image-zoom__chips">
+            {findings.map((finding, index) => (
+              <button
+                key={finding.id}
+                type="button"
+                className="image-zoom__chip"
+                aria-pressed={finding.id === activeId}
+                onClick={() => zoomToFinding(finding)}
+              >
+                <span className="image-zoom__chip-num" aria-hidden="true">
+                  {index + 1}
+                </span>
+                {finding.label}
+              </button>
+            ))}
+          </div>
+          <p className="image-zoom__explain" aria-live="polite">
+            {active
+              ? active.explanation
+              : 'Pick a numbered area to zoom in and see why it may look manipulated.'}
+          </p>
         </div>
       ) : null}
     </div>
