@@ -680,7 +680,10 @@
 .result-image .image-zoom__viewport { aspect-ratio: auto; min-height: calc(100cqi * 576 / 600); }
 .result-image__head { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 14px 20px; }
 .result-image__file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text); }
-.result-image .result-thumb { margin: var(--space-5) auto; }
+/* No preview: centre the placeholder in whatever height the card has */
+.result-image__head:has(+ .result-thumb) { padding-bottom: var(--space-5); }
+.result-image .result-thumb { margin: auto; }
+.result-image .result-thumb + .result-actions { margin-top: 0; }
 .result-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin-top: auto; padding: var(--space-5) 20px 20px; }
 
 /* Verdict hero: tinted toward the verdict colour, like the result chips */
@@ -781,6 +784,10 @@
 
 @media (max-width: 1023px) {
   .result-layout { grid-template-columns: minmax(0, 1fr); }
+  /* One column: the image spans the full width, so its 600:576 shape alone
+     would be taller than a tablet or landscape phone screen. 520px is the
+     cap the old results preview used. */
+  .result-image .image-zoom__viewport { min-height: min(calc(100cqi * 576 / 600), 60vh, 520px); }
 }
 @media (max-width: 767px) {
   .result-hero { padding: var(--space-5); }
