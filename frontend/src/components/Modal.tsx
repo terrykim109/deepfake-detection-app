@@ -20,6 +20,7 @@ interface ModalProps {
   /** Footer buttons — rendered in an equal-width action row that stacks on narrow screens. */
   actions?: React.ReactNode
   children?: React.ReactNode
+  className?: string
 }
 
 const FOCUSABLE =
@@ -33,6 +34,7 @@ export const Modal: React.FC<ModalProps> = ({
   tone = 'info',
   actions,
   children,
+  className,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -77,7 +79,7 @@ export const Modal: React.FC<ModalProps> = ({
     <div className="ui-modal-backdrop" onClick={onClose} role="presentation">
       <div
         ref={dialogRef}
-        className={cx('ui-modal', `ui-modal--${tone}`)}
+        className={cx('ui-modal', `ui-modal--${tone}`, className)}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

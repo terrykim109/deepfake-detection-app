@@ -650,10 +650,13 @@
   display: grid;
   grid-template-columns: minmax(0, 600fr) minmax(0, 688fr);
   gap: var(--space-5);
-  align-items: start;
   margin-top: var(--space-5);
 }
 .result-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+/* Both columns stretch to the taller one, so their bottom edges always line
+   up: the image card pins its buttons to the bottom, and the last right-hand
+   card grows to fill. */
+.result-main > :last-child { flex: 1; }
 
 .result-card {
   background: var(--surface);
@@ -669,11 +672,16 @@
   color: var(--secondary-text);
 }
 
-.result-image { overflow: hidden; }
+.result-image { overflow: hidden; display: flex; flex-direction: column; container-type: inline-size; }
+/* When the right column is taller, the image stage takes the extra height
+   instead of leaving a blank gap above the buttons. Its usual 600:576 shape
+   stays as the minimum. */
+.result-image .image-zoom { flex: 1; grid-template-rows: minmax(0, 1fr) auto; }
+.result-image .image-zoom__viewport { aspect-ratio: auto; min-height: calc(100cqi * 576 / 600); }
 .result-image__head { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 14px 20px; }
 .result-image__file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text); }
 .result-image .result-thumb { margin: var(--space-5) auto; }
-.result-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); padding: 12px 20px 16px; }
+.result-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin-top: auto; padding: var(--space-5) 20px 20px; }
 
 /* Verdict hero: tinted toward the verdict colour, like the result chips */
 .result-hero {
@@ -885,7 +893,7 @@
   font-variant-numeric: tabular-nums;
 }
 /* "Areas to check": one chip per flagged region, synced with the markers */
-.image-zoom__areas { display: flex; flex-direction: column; gap: 10px; padding: 14px 20px 4px; }
+.image-zoom__areas { display: flex; flex-direction: column; gap: var(--space-3); padding: 20px 20px 0; }
 .image-zoom__areas-label {
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -1047,6 +1055,12 @@
   text-underline-offset: 2px;
   cursor: pointer;
 }
+/* "See more" dialog: the shared modal is centred text at 440px, too narrow
+   for a list of links */
+.online-search-modal { width: min(560px, 100%); align-items: stretch; text-align: left; }
+.online-search-modal .ui-modal__title,
+.online-search-modal .ui-modal__sub { text-align: center; align-self: center; }
+.online-search-modal .online-search__list { margin-top: var(--space-2); }
 .online-search__state {
   margin: 0 0 var(--space-3);
   font-size: var(--fs-sm);
