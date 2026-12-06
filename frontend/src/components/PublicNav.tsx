@@ -6,7 +6,7 @@ export const PublicNav: React.FC = () => (
   <header className="landing-nav">
     <Link to="/" className="landing-brand">
       <span className="landing-brand__mark" aria-hidden="true">
-        <img src="/logo.png" alt="" />
+        <img src="/assets/logo-teal-dark.png" alt="" />
       </span>
       Deepfake Detection
     </Link>

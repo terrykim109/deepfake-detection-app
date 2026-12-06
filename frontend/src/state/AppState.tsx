@@ -1,12 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth, type AuthState, type AuthActions } from './useAuth'
 import { type AnalysisResult } from '../data/mock'
-import { createHttpDetector } from '../detection/httpDetector'
-import type { AnalysisStage, Detector } from '../detection/detector'
+import { createHttpDetector, DETECTION_UNAVAILABLE_LABEL } from '../detection/httpDetector'
+import type { AnalysisStage, Detector, Verdict } from '../detection/detector'
 import { ANALYSIS_STAGE_LABELS } from '../detection/detector'
 import { validateUploadSelection } from '../upload/validateUpload'
 
-export type SortOrder = 'newest' | 'oldest'
+export type SortOrder = 'newest' | 'oldest' | 'manipulated' | 'authentic'
+
+/* Result orders: verdict first, then the manipulation score in the same
+   direction, then newest. A failed run has no verdict, so it goes last. */
+const VERDICT_RANK: Record<Verdict, number> = { fake: 0, warn: 1, real: 2 }
 
 const HISTORY_STORAGE_PREFIX = 'dfd.history.'
 
@@ -140,9 +144,15 @@ export const AppStateProvider: React.FC<{
   }, [userId])
 
   const sortedHistory = useMemo(() => {
-    const dir = sortOrder === 'newest' ? -1 : 1
+    const newestFirst = (a: AnalysisResult, b: AnalysisResult) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+    if (sortOrder === 'newest') return [...history].sort(newestFirst)
+    if (sortOrder === 'oldest') return [...history].sort((a, b) => newestFirst(b, a))
+
+    const dir = sortOrder === 'manipulated' ? 1 : -1
+    const rank = (r: AnalysisResult) =>
+      r.verdictLabel === DETECTION_UNAVAILABLE_LABEL ? 3 : sortOrder === 'manipulated' ? VERDICT_RANK[r.verdict] : 2 - VERDICT_RANK[r.verdict]
     return [...history].sort(
-      (a, b) => dir * (Date.parse(a.createdAt) - Date.parse(b.createdAt)),
+      (a, b) => rank(a) - rank(b) || dir * (b.confidence - a.confidence) || newestFirst(a, b),
     )
   }, [history, sortOrder])
 

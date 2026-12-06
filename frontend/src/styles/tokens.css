@@ -30,12 +30,20 @@
   --muted-label: #6b6b6b;    /* field labels / helper links — darkened from #9d9d9d for WCAG AA (5:1) */
   --subtle-bg: #eef2f7;      /* hover fill for ghost controls */
   --text-strong: #000;       /* Figma headings are pure black */
-  --brand-ink: var(--primary); /* --primary used as a foreground colour */
+  --brand-ink: var(--accent-icon); /* spinners, focus underline, info icons */
   --muted-fill: #c3ccd8;     /* completed steps, scrollbar thumb */
   --stage-bg: #eef2f7;       /* image stage behind upload previews */
   --drop-border: #7f8c9e;    /* dashed drop target — 3:1 on --stage-bg (NFR-03) */
   --accent-soft-bg: #e6f5f4; /* privacy box, completed progress steps */
   --accent-ink: #0e6b67;     /* --accent as text; 5.6:1 on --accent-soft-bg */
+
+  /* The landing banner's navy and teal, reused by the app chrome so every
+     page matches the landing page (Figma: Upload Theme bg/hero, icon/accent).
+     --primary and --secondary stay as the Style Guide values. */
+  --hero: #122a42;           /* nav bar, auth panel, avatar, current step */
+  --hero-ink: 11, 22, 36;    /* banner scrim as rgb, same as .landing --landing-ink */
+  --accent-icon: #14807b;    /* focus, drop zone, progress, logo accent */
+  --link: var(--accent-ink);
 
   /* Result states — SDS §4.1.2.1 (FR-10 / BR-13) */
   --verdict-real-fg: #11704c;
@@ -89,7 +97,7 @@
   --shadow-md: 0 8px 24px rgba(23, 50, 77, 0.14);
 
   /* Focus (NFR-03) */
-  --focus-ring: 0 0 0 3px rgba(47, 111, 237, 0.45);
+  --focus-ring: 0 0 0 3px rgba(20, 128, 123, 0.45);
 
   --transition: 0.15s ease;
 }
@@ -119,12 +127,13 @@
   --muted-label: #a8b3c1;
   --subtle-bg: #223044;
   --text-strong: #e6edf5;
-  --brand-ink: #8fb4e0;
   --muted-fill: #3d4f66;
   --stage-bg: #0b121b;       /* sits below the page so photos stand out */
   --drop-border: #6b7c92;
   --accent-soft-bg: #0f2a2c;
   --accent-ink: #5fd6cf;
+  --hero: #13283f;
+  --accent-icon: #2ec4bd;
 
   --verdict-real-fg: #5fd3a1;
   --verdict-real-bg: #123326;
@@ -146,5 +155,5 @@
 
   --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
-  --focus-ring: 0 0 0 3px rgba(122, 167, 255, 0.55);
+  --focus-ring: 0 0 0 3px rgba(46, 196, 189, 0.55);
 }

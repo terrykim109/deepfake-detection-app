@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react'
+import React, { useState } from 'react'
 import type { OnlineSearchInfo, OnlineSearchHit } from '../detection/detector'
+import { Modal } from './Modal'
 
-const PREVIEW_COUNT = 3
+const PREVIEW_COUNT = 2
 
 const MATCH_LABEL: Record<OnlineSearchHit['matchType'], string> = {
   exact: 'Exact match',
@@ -44,13 +45,9 @@ function ResultRow({ item }: { item: OnlineSearchHit }) {
 export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undefined }> = ({
   data,
 }) => {
-  const [expanded, setExpanded] = useState(false)
+  const [showAll, setShowAll] = useState(false)
 
   const results = data?.results ?? []
-  const visible = useMemo(
-    () => (expanded ? results : results.slice(0, PREVIEW_COUNT)),
-    [expanded, results],
-  )
   const canExpand = results.length > PREVIEW_COUNT
 
   const countLabel = (() => {
@@ -64,7 +61,7 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
     <section className="online-search" aria-labelledby="online-search-title">
       <div className="online-search__header">
         <h2 id="online-search-title" className="online-search__title-heading">
-          Online search
+          Seen online
         </h2>
         {countLabel ? <p className="online-search__count">{countLabel}</p> : null}
       </div>
@@ -101,7 +98,7 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
           )}
 
           <ul className="online-search__list">
-            {visible.map((item) => (
+            {results.slice(0, PREVIEW_COUNT).map((item) => (
               <ResultRow key={`${item.matchType}:${item.link}`} item={item} />
             ))}
           </ul>
@@ -110,22 +107,29 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
             <button
               type="button"
               className="online-search__toggle"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((v) => !v)}
+              aria-haspopup="dialog"
+              onClick={() => setShowAll(true)}
             >
-              {expanded
-                ? 'Show fewer results'
-                : `Show all ${results.length} results`}
+              See more
             </button>
           ) : null}
         </>
       )}
 
-      <p className="online-search__disclaimer">
-        {data?.disclaimer ||
-          'Online search results do not establish whether an image is authentic.'}{' '}
-        Visually similar results are not exact matches and are not proof of authenticity.
-      </p>
+      {showAll && (
+        <Modal
+          className="online-search-modal"
+          title="Seen online"
+          subtitle={countLabel ?? `${results.length} results`}
+          onClose={() => setShowAll(false)}
+        >
+          <ul className="online-search__list">
+            {results.map((item) => (
+              <ResultRow key={`${item.matchType}:${item.link}`} item={item} />
+            ))}
+          </ul>
+        </Modal>
+      )}
     </section>
   )
 }

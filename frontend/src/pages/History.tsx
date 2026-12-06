@@ -8,6 +8,8 @@ import { Button, Card, EmptyState, IconButton, PageHeader, Select, Toast, TrashI
 const SORT_OPTIONS = [
   { value: 'newest', label: 'Newest' },
   { value: 'oldest', label: 'Oldest' },
+  { value: 'manipulated', label: 'Result: manipulated first' },
+  { value: 'authentic', label: 'Result: authentic first' },
 ]
 
 /* Figma frames "History" (3:188), "Sorting" (126:162),
