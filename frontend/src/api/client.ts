@@ -1,3 +1,17 @@
+import type {
+  AboutContent,
+  AdminContentResponse,
+  LandingContent,
+  PublishedContentResponse,
+} from '../content/types'
+
+export type {
+  AboutContent,
+  LandingContent,
+  AdminContentResponse,
+  PublishedContentResponse,
+}
+
 // Local: hit FastAPI on :8000.
 // Production (Vercel): use same-origin "" so /api/* is rewritten to the backend
 // service in vercel.json. Do NOT default production to localhost — the user's
@@ -130,6 +144,30 @@ export interface AnalysisUsage {
   count_24h: number
   max_24h: number
   remaining_24h: number
+}
+
+export interface DashboardStats {
+  totalAnalyzed: number
+  flaggedManipulated: number
+  noStrongIndicators: number
+  unclassifiedCompleted: number
+}
+
+export interface DashboardRecentAnalysis {
+  id: string
+  requestId: string | null
+  resultId: string | null
+  fileName: string | null
+  verdict: 'real' | 'warn' | 'fake' | null
+  verdictLabel: string | null
+  confidence: number | null
+  summary: string | null
+  createdAt: string | null
+}
+
+export interface AnalysisDashboardResponse {
+  stats: DashboardStats
+  recentAnalyses: DashboardRecentAnalysis[]
 }
 
 export interface TempImageInfo {
@@ -292,6 +330,25 @@ export const adminApi = {
   users: () => get<AdminUsersResponse>('/api/admin/users'),
 }
 
+export const contentApi = {
+  publishedLanding: () =>
+    get<PublishedContentResponse<LandingContent>>('/api/content/landing'),
+  publishedAbout: () =>
+    get<PublishedContentResponse<AboutContent>>('/api/content/about'),
+  adminLanding: () =>
+    get<AdminContentResponse<LandingContent>>('/api/admin/content/landing'),
+  adminAbout: () =>
+    get<AdminContentResponse<AboutContent>>('/api/admin/content/about'),
+  saveLandingDraft: (content: LandingContent) =>
+    put<AdminContentResponse<LandingContent>>('/api/admin/content/landing/draft', { content }),
+  saveAboutDraft: (content: AboutContent) =>
+    put<AdminContentResponse<AboutContent>>('/api/admin/content/about/draft', { content }),
+  publishLanding: () =>
+    post<AdminContentResponse<LandingContent>>('/api/admin/content/landing/publish', {}),
+  publishAbout: () =>
+    post<AdminContentResponse<AboutContent>>('/api/admin/content/about/publish', {}),
+}
+
 async function postForm<T>(path: string, form: FormData, signal?: AbortSignal): Promise<ApiResponse<T>> {
   try {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -348,6 +405,9 @@ export const authApi = {
 export const analysisApi = {
   usage: (userId: string) =>
     get<AnalysisUsage>(`/api/analysis/usage?user_id=${encodeURIComponent(userId)}`),
+
+  dashboard: (limit = 5) =>
+    get<AnalysisDashboardResponse>(`/api/analysis/dashboard?limit=${encodeURIComponent(String(limit))}`),
 
   validate: (userId: string, file: File) => {
     const form = new FormData()
