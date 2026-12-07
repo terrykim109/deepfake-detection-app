@@ -108,7 +108,7 @@ export const VerifyEmail: React.FC = () => {
   return (
     <div className="auth-page">
       <aside className="auth-aside">
-        <img src="/logo.png" alt="Deepfake Detection" />
+        <img src="/assets/logo-teal-dark.png" alt="Deepfake Detection" />
       </aside>
 
       <main className="auth-main verify">

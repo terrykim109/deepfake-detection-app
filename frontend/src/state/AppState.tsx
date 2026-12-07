@@ -1,12 +1,21 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth, type AuthState, type AuthActions } from './useAuth'
 import { type AnalysisResult } from '../data/mock'
-import { createHttpDetector } from '../detection/httpDetector'
-import type { AnalysisStage, Detector } from '../detection/detector'
+import { analysisApi, type AnalysisHistoryRecord } from '../api/client'
+import { createHttpDetector, DETECTION_UNAVAILABLE_LABEL } from '../detection/httpDetector'
+import type { AnalysisStage, Detector, Verdict } from '../detection/detector'
 import { ANALYSIS_STAGE_LABELS } from '../detection/detector'
 import { validateUploadSelection } from '../upload/validateUpload'
 
-export type SortOrder = 'newest' | 'oldest'
+export type SortOrder = 'newest' | 'oldest' | 'manipulated' | 'authentic'
+
+/* Result orders: verdict first, then the manipulation score in the same
+   direction, then newest. A failed run has no verdict, so it goes last. */
+const VERDICT_RANK: Record<Verdict, number> = { fake: 0, warn: 1, real: 2 }
+const UNAVAILABLE_RESULT_LABELS = new Set([
+  'result unavailable',
+  DETECTION_UNAVAILABLE_LABEL.toLowerCase(),
+])
 
 const HISTORY_STORAGE_PREFIX = 'dfd.history.'
 
@@ -44,10 +53,12 @@ function persistHistory(userId: string | null | undefined, rows: AnalysisResult[
 
 type AppStateValue = AuthState & AuthActions & {
   history: AnalysisResult[]
+  historyLoading: boolean
+  historyLoadError: string | null
   sortOrder: SortOrder
   setSortOrder: (order: SortOrder) => void
   sortedHistory: AnalysisResult[]
-  deleteResult: (id: string) => void
+  deleteResult: (id: string) => Promise<void>
   currentResult: AnalysisResult | null
   previewUrl: string | null
   analyzing: boolean
@@ -69,6 +80,25 @@ function formatTimestamp(d = new Date()): string {
     hour: 'numeric',
     minute: '2-digit',
   })
+}
+
+function fromFirebaseHistory(record: AnalysisHistoryRecord): AnalysisResult {
+  const parsedDate = record.createdAt ? new Date(record.createdAt) : null
+  const validDate = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null
+  return {
+    id: record.id,
+    fileName: record.fileName ?? 'Image name unavailable',
+    timestamp: validDate ? formatTimestamp(validDate) : 'Date unavailable',
+    createdAt: validDate?.toISOString() ?? '1970-01-01T00:00:00.000Z',
+    verdict: record.verdict ?? 'warn',
+    verdictLabel: record.verdictLabel ?? 'Result unavailable',
+    confidence: record.confidence ?? 0,
+    summary: record.summary ?? 'Analysis details are unavailable.',
+    imageDeleted: true,
+    imageStoredAt: null,
+    imageDeletedAt: null,
+    privacyMessage: 'The original image is not stored in history.',
+  }
 }
 
 function revokePreview(preview: string | null) {
@@ -111,6 +141,13 @@ function toHistorySafe(result: AnalysisResult): AnalysisResult {
   }
 }
 
+export function isFlaggedAsManipulated(result: AnalysisResult): boolean {
+  return (
+    (result.verdict === 'fake' || result.verdict === 'warn') &&
+    !UNAVAILABLE_RESULT_LABELS.has(result.verdictLabel.trim().toLowerCase())
+  )
+}
+
 export const AppStateProvider: React.FC<{
   children: React.ReactNode
   detector?: Detector
@@ -126,6 +163,9 @@ export const AppStateProvider: React.FC<{
 
   const userId = authState.user?.user_id ?? null
   const [history, setHistory] = useState<AnalysisResult[]>(() => loadHistory(userId))
+  const [firebaseHistory, setFirebaseHistory] = useState<AnalysisResult[]>([])
+  const [historyLoading, setHistoryLoading] = useState(Boolean(userId))
+  const [historyLoadError, setHistoryLoadError] = useState<string | null>(null)
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest')
   const [currentResult, setCurrentResult] = useState<AnalysisResult | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -134,17 +174,59 @@ export const AppStateProvider: React.FC<{
   const analyzingRef = useRef(false)
   const previewUrlRef = useRef<string | null>(null)
 
-  // Load this user's real history when auth identity changes (no mock seed).
+  // Keep the browser cache available while loading the complete account history.
   useEffect(() => {
     setHistory(loadHistory(userId))
-  }, [userId])
+    setFirebaseHistory([])
+    setHistoryLoadError(null)
+
+    if (authState.loading) {
+      setHistoryLoading(Boolean(userId))
+      return
+    }
+    if (!userId) {
+      setHistoryLoading(false)
+      return
+    }
+
+    let cancelled = false
+    setHistoryLoading(true)
+    analysisApi.history().then((response) => {
+      if (cancelled) return
+      if (response.error) {
+        setHistoryLoadError(response.error)
+      } else if (response.data) {
+        setFirebaseHistory(response.data.map(fromFirebaseHistory))
+      } else {
+        setHistoryLoadError('Could not load your history. Please try again.')
+      }
+      setHistoryLoading(false)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [userId, authState.loading])
+
+  const allHistory = useMemo(() => {
+    const recordsById = new Map<string, AnalysisResult>()
+    firebaseHistory.forEach((row) => recordsById.set(row.id, row))
+    history.forEach((row) => recordsById.set(row.id, row))
+    return Array.from(recordsById.values())
+  }, [firebaseHistory, history])
 
   const sortedHistory = useMemo(() => {
-    const dir = sortOrder === 'newest' ? -1 : 1
-    return [...history].sort(
-      (a, b) => dir * (Date.parse(a.createdAt) - Date.parse(b.createdAt)),
+    const newestFirst = (a: AnalysisResult, b: AnalysisResult) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+    if (sortOrder === 'newest') return [...allHistory].sort(newestFirst)
+    if (sortOrder === 'oldest') return [...allHistory].sort((a, b) => newestFirst(b, a))
+
+    const dir = sortOrder === 'manipulated' ? 1 : -1
+    const rank = (r: AnalysisResult) =>
+      r.verdictLabel === DETECTION_UNAVAILABLE_LABEL ? 3 : sortOrder === 'manipulated' ? VERDICT_RANK[r.verdict] : 2 - VERDICT_RANK[r.verdict]
+    return [...allHistory].sort(
+      (a, b) => rank(a) - rank(b) || dir * (b.confidence - a.confidence) || newestFirst(a, b),
     )
-  }, [history, sortOrder])
+  }, [allHistory, sortOrder])
 
   const clearAnalysis = useCallback(() => {
     revokePreview(previewUrlRef.current)
@@ -166,7 +248,11 @@ export const AppStateProvider: React.FC<{
     [],
   )
 
-  const deleteResult = useCallback((id: string) => {
+  const deleteResult = useCallback(async (id: string) => {
+    const response = await analysisApi.hideHistoryItem(id)
+    if (response.error) throw new Error(response.error)
+
+    setFirebaseHistory((rows) => rows.filter((r) => r.id !== id))
     setHistory((rows) => {
       const next = rows.filter((r) => r.id !== id)
       persistHistory(userIdRef.current, next)
@@ -175,8 +261,8 @@ export const AppStateProvider: React.FC<{
   }, [])
 
   const isSaved = useCallback(
-    (id: string) => history.some((r) => r.id === id),
-    [history],
+    (id: string) => allHistory.some((r) => r.id === id),
+    [allHistory],
   )
 
   const runAnalysis = useCallback(
@@ -268,7 +354,9 @@ export const AppStateProvider: React.FC<{
     <AppStateContext.Provider
       value={{
         ...authState,
-        history,
+        history: allHistory,
+        historyLoading,
+        historyLoadError,
         sortOrder,
         setSortOrder,
         sortedHistory,

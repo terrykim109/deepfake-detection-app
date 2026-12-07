@@ -7,7 +7,7 @@ import React, {
   useEffect,
 } from "react";
 import {
-  describeMeaning,
+  describeMeaningDetail,
   gridForSignal,
   LEARN_SIGNAL_LABELS,
   type GridStats,
@@ -15,6 +15,8 @@ import {
   type LearnCell,
   type LearnSignal,
 } from "../learn/types";
+
+type OutlierDirection = "higher" | "lower";
 
 const LENS_SIZE = 140;
 
@@ -27,7 +29,7 @@ interface ForensicsMagnifierProps {
   onCellChange?: (cell: LearnCell | null) => void;
   /** Called whenever a block is clicked, to be pinned by the caller. */
   onCellClick?: (cell: LearnCell) => void;
-  /** The currently pinned block, if any — drawn as a blue outline on the image. */
+  /** The currently pinned block, if any — drawn as a green outline on the image. */
   pinnedCell?: LearnCell | null;
   /** Which signal's grid to outline/read out — the toggle buttons live in the caller now. */
   activeSignal: LearnSignal;
@@ -53,11 +55,16 @@ export const ForensicsMagnifier: React.FC<ForensicsMagnifierProps> = ({
   const activeStats = stats[activeSignal];
 
   const outlierBlocks = useMemo(() => {
-    const blocks: { row: number; col: number }[] = [];
+    const blocks: { row: number; col: number; direction: OutlierDirection }[] = [];
     for (let r = 0; r < asset.rows; r++) {
       for (let c = 0; c < asset.cols; c++) {
-        if (describeMeaning(activeGrid, r, c, activeStats).tone === "flagged") {
-          blocks.push({ row: r, col: c });
+        const detail = describeMeaningDetail(activeGrid, r, c, activeStats);
+        if (detail.tone === "flagged") {
+          blocks.push({
+            row: r,
+            col: c,
+            direction: detail.value >= detail.localMedian ? "higher" : "lower",
+          });
         }
       }
     }
@@ -204,13 +211,13 @@ export const ForensicsMagnifier: React.FC<ForensicsMagnifierProps> = ({
           onLoad={measureContent}
         />
         {contentBox &&
-          outlierBlocks.map(({ row, col }) => {
+          outlierBlocks.map(({ row, col, direction }) => {
             const blockW = contentBox.width / asset.cols;
             const blockH = contentBox.height / asset.rows;
             return (
               <div
                 key={`${row}-${col}`}
-                className="forensics-magnifier__outlier"
+                className={`forensics-magnifier__outlier forensics-magnifier__outlier--${direction}`}
                 style={{
                   left: contentBox.left + col * blockW,
                   top: contentBox.top + row * blockH,
@@ -252,10 +259,17 @@ export const ForensicsMagnifier: React.FC<ForensicsMagnifierProps> = ({
       </div>
 
       <p className="forensics-magnifier__outlier-hint">
-        Red outlines mark blocks flagged for{" "}
+        Outlined blocks are flagged for{" "}
         <strong>{LEARN_SIGNAL_LABELS[activeSignal]}</strong> (
-        {outlierBlocks.length} of {asset.rows * asset.cols} blocks). Click any
-        block to see why.
+        {outlierBlocks.length} of {asset.rows * asset.cols} blocks) —{" "}
+        <span className="forensics-magnifier__outlier-legend forensics-magnifier__outlier-legend--higher">
+          red
+        </span>{" "}
+        where the area is higher than its neighbors,{" "}
+        <span className="forensics-magnifier__outlier-legend forensics-magnifier__outlier-legend--lower">
+          blue
+        </span>{" "}
+        where it's lower. Click any block to see why.
       </p>
     </div>
   );

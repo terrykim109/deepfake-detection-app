@@ -408,9 +408,9 @@ export const Upload: React.FC = () => {
               </p>
             </div>
             <div className="upload-bar__actions">
-              {!busy && (
-                <Button variant="ghost" size="lg" onClick={file ? clear : openPicker}>
-                  {file ? 'Remove' : 'Browse files'}
+              {file && !busy && (
+                <Button variant="ghost" size="lg" onClick={clear}>
+                  Remove
                 </Button>
               )}
               <Button

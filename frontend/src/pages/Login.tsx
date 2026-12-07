@@ -52,7 +52,7 @@ export const Login: React.FC = () => {
 
     try {
       await signIn(email, password);
-      navigate("/upload");
+      navigate("/home");
     } catch (err) {
       // Unverified accounts go to the verification page; other errors surface via useAuth
       if (err instanceof Error && err.message === EMAIL_NOT_VERIFIED_MESSAGE) {
@@ -67,7 +67,7 @@ export const Login: React.FC = () => {
   return (
     <div className="auth-page">
       <aside className="auth-aside">
-        <img src="/logo.png" alt="Deepfake Detection" />
+        <img src="/assets/logo-teal-dark.png" alt="Deepfake Detection" />
       </aside>
 
       <main className="auth-main">
