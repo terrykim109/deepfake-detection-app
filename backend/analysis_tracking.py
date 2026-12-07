@@ -160,3 +160,25 @@ def summarize_user_analyses(
         },
         "recentAnalyses": recent_analyses,
     }
+
+
+def get_user_analysis_history(user_id: str) -> list[dict[str, Any]]:
+    """Return every completed analysis still visible in the user's history."""
+    records = [
+        record
+        for record in get_user_analysis_records(user_id)
+        if not record.get("historyDeleted")
+    ]
+    return summarize_user_analyses(records, recent_limit=len(records))["recentAnalyses"]
+
+
+def hide_user_analysis_from_history(user_id: str, analysis_id: str) -> None:
+    """Hide an owned analysis from history without removing analytics data."""
+    for record in get_user_analysis_records(user_id):
+        if analysis_id in {record.get("resultId"), record.get("requestId")}:
+            request_id = str(record["requestId"])
+            analysis_requests_ref.document(request_id).set(
+                {"historyDeleted": True},
+                merge=True,
+            )
+            return
