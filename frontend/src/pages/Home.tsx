@@ -11,7 +11,6 @@ import {
   Alert,
   Button,
   Card,
-  ClockIcon,
   EmptyState,
   ImageIcon,
   Spinner,
@@ -422,45 +421,6 @@ export const Home: React.FC = () => {
             </Card>
           </section>
 
-          <aside className="home-section home-quick" aria-labelledby="home-quick-heading">
-            <div className="home-section__head">
-              <h2 id="home-quick-heading" className="home-section__title">
-                Quick access
-              </h2>
-            </div>
-
-            <div className="home-quick__list">
-              <Card padding="md" className="home-quick__card">
-                <div className="home-quick__icon" aria-hidden="true">
-                  <ClockIcon />
-                </div>
-                <div className="home-quick__body">
-                  <h3 className="home-quick__title">Analysis History</h3>
-                  <p className="home-quick__desc">
-                    Browse, sort, and manage your saved analysis results.
-                  </p>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => navigate('/history')}>
-                  Open History
-                </Button>
-              </Card>
-
-              <Card padding="md" className="home-quick__card">
-                <div className="home-quick__icon" aria-hidden="true">
-                  <UploadIcon />
-                </div>
-                <div className="home-quick__body">
-                  <h3 className="home-quick__title">Analyze an Image</h3>
-                  <p className="home-quick__desc">
-                    Upload a JPG, PNG, or WEBP image for deepfake screening.
-                  </p>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => navigate('/upload')}>
-                  Go to Analyze
-                </Button>
-              </Card>
-            </div>
-          </aside>
         </div>
       </div>
     </AppShell>
