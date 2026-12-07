@@ -14,7 +14,9 @@ from auth_dependency import get_current_user
 from analysis_tracking import (
     complete_analysis_request,
     create_analysis_request,
+    get_user_analysis_history,
     get_user_analysis_records,
+    hide_user_analysis_from_history,
     summarize_user_analyses,
 )
 from config import PUBLIC_BASE_URL
@@ -68,6 +70,34 @@ async def analysis_dashboard(
             detail="Could not load your dashboard right now. Please try again.",
         ) from exc
     return summarize_user_analyses(records, recent_limit=limit)
+
+
+@router.get("/analysis/history")
+async def analysis_history(user: dict = Depends(get_current_user)):
+    """Return all completed history records belonging to the signed-in user."""
+    try:
+        return get_user_analysis_history(user["uid"])
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not load your history right now. Please try again.",
+        ) from exc
+
+
+@router.delete("/analysis/history/{analysis_id}")
+async def delete_analysis_history_item(
+    analysis_id: str,
+    user: dict = Depends(get_current_user),
+):
+    """Hide an owned result from history while retaining analytics records."""
+    try:
+        hide_user_analysis_from_history(user["uid"], analysis_id)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not update your history right now. Please try again.",
+        ) from exc
+    return {"ok": True}
 
 
 @router.post("/analysis/validate")

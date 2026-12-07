@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   analysisApi,
   type AnalysisDashboardResponse,
   type DashboardRecentAnalysis,
 } from '../api/client'
 import { AppShell } from '../components/AppShell'
-import { useAppState } from '../state/AppState'
+import { isFlaggedAsManipulated, useAppState } from '../state/AppState'
 import {
   Alert,
   Button,
@@ -20,6 +20,7 @@ import {
 } from '../components/ui'
 
 const RECENT_LIMIT = 5
+type OverviewCategory = 'all' | 'manipulated' | 'authentic'
 
 function formatDateTime(value: string | null): string | null {
   if (!value) return null
@@ -51,11 +52,12 @@ function resolveDisplayName(
 
 export const Home: React.FC = () => {
   const navigate = useNavigate()
-  const { user, profile, history } = useAppState()
+  const { user, profile, history, historyLoading, historyLoadError } = useAppState()
 
   const [dashboard, setDashboard] = useState<AnalysisDashboardResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [selectedOverview, setSelectedOverview] = useState<OverviewCategory | null>(null)
 
   const userId = user?.user_id
 
@@ -118,6 +120,32 @@ export const Home: React.FC = () => {
   const classifiedCount = stats
     ? Math.max(0, stats.totalAnalyzed - stats.unclassifiedCompleted)
     : 0
+  const overviewMatches = useMemo(() => {
+    if (!selectedOverview) return []
+    return history
+      .filter((item) => {
+        if (selectedOverview === 'manipulated') return isFlaggedAsManipulated(item)
+        if (selectedOverview === 'authentic') return item.verdict === 'real'
+        return true
+      })
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+  }, [history, selectedOverview])
+  const overviewHistory = overviewMatches.slice(0, 5)
+
+  const toggleOverview = (category: OverviewCategory) => {
+    setSelectedOverview((current) => current === category ? null : category)
+  }
+
+  const selectedOverviewLabel = selectedOverview === 'all'
+    ? 'All analyses'
+    : selectedOverview === 'manipulated'
+      ? 'Potentially manipulated'
+      : 'No strong manipulation indicators'
+
+  const historyPath = selectedOverview && selectedOverview !== 'all'
+    ? `/history?category=${selectedOverview}`
+    : '/history'
+  const hasMoreOverviewHistory = overviewMatches.length > 5
 
   return (
     <AppShell>
@@ -172,40 +200,105 @@ export const Home: React.FC = () => {
           ) : (
             <>
               <div className="home-stats">
-                <Card padding="md" className="home-stat">
-                  <p className="home-stat__label">Total images analysed</p>
-                  <p className="home-stat__value">{stats.totalAnalyzed}</p>
-                  <p className="home-stat__note">
+                <button
+                  type="button"
+                  className="ui-card ui-card--pad-md ui-card--interactive home-stat home-stat-button"
+                  aria-expanded={selectedOverview === 'all'}
+                  aria-controls={selectedOverview === 'all' ? 'home-overview-results' : undefined}
+                  onClick={() => toggleOverview('all')}
+                >
+                  <span className="home-stat__label">Total images analysed</span>
+                  <span className="home-stat__value">{stats.totalAnalyzed}</span>
+                  <span className="home-stat__note">
                     Completed single-image analyses in your account history
-                  </p>
-                </Card>
+                  </span>
+                </button>
 
-                <Card padding="md" className="home-stat">
-                  <p className="home-stat__label">Flagged as potentially manipulated</p>
-                  <p className="home-stat__value">
+                <button
+                  type="button"
+                  className="ui-card ui-card--pad-md ui-card--interactive home-stat home-stat-button"
+                  aria-expanded={selectedOverview === 'manipulated'}
+                  aria-controls={selectedOverview === 'manipulated' ? 'home-overview-results' : undefined}
+                  onClick={() => toggleOverview('manipulated')}
+                >
+                  <span className="home-stat__label">Flagged as potentially manipulated</span>
+                  <span className="home-stat__value">
                     {allCompletedUnclassified ? 'Unavailable' : stats.flaggedManipulated}
-                  </p>
-                  <p className="home-stat__note">
+                  </span>
+                  <span className="home-stat__note">
                     {allCompletedUnclassified
                       ? 'Earlier analyses were recorded without a stored verdict.'
                       : stats.unclassifiedCompleted > 0
                         ? `Likely or possible manipulation across ${classifiedCount} classified analyses`
                         : 'Likely or possible manipulation indicators'}
-                  </p>
-                </Card>
+                  </span>
+                </button>
 
-                <Card padding="md" className="home-stat">
-                  <p className="home-stat__label">No strong manipulation indicators</p>
-                  <p className="home-stat__value">
+                <button
+                  type="button"
+                  className="ui-card ui-card--pad-md ui-card--interactive home-stat home-stat-button"
+                  aria-expanded={selectedOverview === 'authentic'}
+                  aria-controls={selectedOverview === 'authentic' ? 'home-overview-results' : undefined}
+                  onClick={() => toggleOverview('authentic')}
+                >
+                  <span className="home-stat__label">No strong manipulation indicators</span>
+                  <span className="home-stat__value">
                     {allCompletedUnclassified ? 'Unavailable' : stats.noStrongIndicators}
-                  </p>
-                  <p className="home-stat__note">
+                  </span>
+                  <span className="home-stat__note">
                     {allCompletedUnclassified
                       ? 'Earlier analyses were recorded without a stored verdict.'
                       : 'Screening found no strong indicators (not a guarantee of authenticity)'}
-                  </p>
-                </Card>
+                  </span>
+                </button>
               </div>
+
+              {selectedOverview && (
+                <Card
+                  id="home-overview-results"
+                  as="section"
+                  padding="md"
+                  className="home-overview-results"
+                  aria-labelledby="home-overview-results-title"
+                >
+                  <div className="home-overview-results__head">
+                    <h3 id="home-overview-results-title">{selectedOverviewLabel}</h3>
+                    {hasMoreOverviewHistory && (
+                      <Button variant="link" size="sm" onClick={() => navigate(historyPath)}>
+                        View all in History
+                      </Button>
+                    )}
+                  </div>
+
+                  {historyLoading ? (
+                    <div className="home-loading" role="status">
+                      <Spinner size="sm" />
+                      <span>Loading matching analyses…</span>
+                    </div>
+                  ) : overviewHistory.length === 0 ? (
+                    historyLoadError
+                      ? <Alert tone="error">{historyLoadError}</Alert>
+                      : <EmptyState message="No matching analyses found." />
+                  ) : (
+                    <>
+                      {historyLoadError && <Alert tone="error">{historyLoadError}</Alert>}
+                      <ul className="home-overview-results__list">
+                        {overviewHistory.map((item) => (
+                          <li className="home-overview-results__item" key={item.id}>
+                            <Link className="home-overview-results__link" to={`/result/${item.id}`}>
+                              <span className="home-overview-results__name">{item.fileName}</span>
+                              <span className="home-overview-results__meta">
+                                <VerdictBadge verdict={item.verdict} label={item.verdictLabel} size="sm" />
+                                <span>{formatDateTime(item.createdAt) || item.timestamp}</span>
+                              </span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </Card>
+              )}
 
               {stats.unclassifiedCompleted > 0 && !allCompletedUnclassified && (
                 <p className="home-stats-footnote">
