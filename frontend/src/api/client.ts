@@ -170,6 +170,8 @@ export interface AnalysisDashboardResponse {
   recentAnalyses: DashboardRecentAnalysis[]
 }
 
+export type AnalysisHistoryRecord = DashboardRecentAnalysis
+
 export interface TempImageInfo {
   image_id: string
   filename?: string
@@ -408,6 +410,11 @@ export const analysisApi = {
 
   dashboard: (limit = 5) =>
     get<AnalysisDashboardResponse>(`/api/analysis/dashboard?limit=${encodeURIComponent(String(limit))}`),
+
+  history: () => get<AnalysisHistoryRecord[]>('/api/analysis/history'),
+
+  hideHistoryItem: (id: string) =>
+    request<{ ok: boolean }>(`/api/analysis/history/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   validate: (userId: string, file: File) => {
     const form = new FormData()
