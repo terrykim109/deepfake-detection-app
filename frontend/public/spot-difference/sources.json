@@ -1,0 +1,152 @@
+{
+  "sources": [
+    {
+      "id": "mit",
+      "title": "Detect DeepFakes: How to counteract misinformation created by AI",
+      "publisher": "MIT Media Lab",
+      "url": "https://www.media.mit.edu/projects/detect-fakes/overview/",
+      "sourceType": "university or institution",
+      "datePublished": null,
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "The project illustrates skin-texture and facial-lighting checks using deepfake videos."
+    },
+    {
+      "id": "farid",
+      "title": "Photo forensics from lighting, shadows and reflections",
+      "publisher": "Content Authenticity Initiative",
+      "url": "https://contentauthenticity.org/blog/photo-forensics-from-lighting-shadows-and-reflections",
+      "sourceType": "verification educator",
+      "datePublished": "2023-09-14",
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "Hany Farid explains geometric consistency checks for cast shadows and planar reflections."
+    },
+    {
+      "id": "dunn",
+      "title": "Too good to be true: Synthetic AI faces are more average than real faces and super-recognizers know it",
+      "publisher": "British Journal of Psychology",
+      "url": "https://doi.org/10.1111/bjop.70063",
+      "sourceType": "peer-reviewed paper",
+      "datePublished": "2026",
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "In the controlled face task, StyleGAN2 faces were more average than the tested real faces."
+    },
+    {
+      "id": "unsw",
+      "title": "People are overconfident about spotting AI faces, study finds",
+      "publisher": "UNSW Sydney",
+      "url": "https://www.unsw.edu.au/newsroom/news/2026/02/humans-overconfident-telling-AI-faces-real-faces-people-fake",
+      "sourceType": "university or institution",
+      "datePublished": "2026-02",
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "The researchers discuss overconfidence, limits of older visual cues, and symmetry and averageness in their face examples."
+    },
+    {
+      "id": "uf",
+      "title": "Machines spot deepfake pictures better than humans, but people outperform AI in detecting deepfake videos",
+      "publisher": "University of Florida",
+      "url": "https://news.ufl.edu/2026/02/deepfake-detection/",
+      "sourceType": "university or institution",
+      "datePublished": "2026-02",
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "The university summarizes the controlled still-face and video comparisons between people and the tested algorithms."
+    },
+    {
+      "id": "kamali",
+      "title": "Generative AI Literacy Training Improves Intelligence Analysts' Discrimination of Real and AI-Generated Images",
+      "publisher": "arXiv",
+      "url": "https://arxiv.org/abs/2606.28510",
+      "sourceType": "research preprint",
+      "datePublished": "2026-06-26",
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "The authors report a nine-percentage-point overall gain from a 72% baseline after training 32 government intelligence analysts, driven by improved real-image recognition."
+    },
+    {
+      "id": "gray",
+      "title": "Training human super-recognizers’ detection and discrimination of AI-generated faces",
+      "publisher": "Royal Society Open Science",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12606254/",
+      "sourceType": "peer-reviewed paper",
+      "datePublished": "2025-11-12",
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "Brief training improved synthetic-face detection in the StyleGAN3 task, with no established long-term retention."
+    },
+    {
+      "id": "c2pa",
+      "title": "C2PA FAQ",
+      "publisher": "Coalition for Content Provenance and Authenticity",
+      "url": "https://c2pa.org/faqs/",
+      "sourceType": "standards body",
+      "datePublished": null,
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "Credentials describe a file’s recorded history and use signatures to help validate its integrity."
+    },
+    {
+      "id": "asd",
+      "title": "Content Credentials: Strengthening multimedia integrity in the generative AI era",
+      "publisher": "Australian Signals Directorate",
+      "url": "https://www.cyber.gov.au/publication/content-credentials-strengthening-multimedia-integrity-in-the-generative-ai-era",
+      "sourceType": "university or institution",
+      "datePublished": "2025-01",
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "Removing metadata may detach embedded credentials, which limits verification."
+    },
+    {
+      "id": "sift",
+      "title": "SIFT (The Four Moves)",
+      "publisher": "Mike Caulfield / Hapgood",
+      "url": "https://hapgood.us/2019/06/19/sift-the-four-moves/",
+      "sourceType": "verification educator",
+      "datePublished": "2019-06-19",
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "The original SIFT guide describes stopping, investigating sources, finding better coverage, and tracing media back to its original context."
+    },
+    {
+      "id": "georgetown",
+      "title": "Evaluating Web Sources with SIFT",
+      "publisher": "Georgetown University Library",
+      "url": "https://guides.library.georgetown.edu/writ1150tarsa/sift",
+      "sourceType": "university or institution",
+      "datePublished": null,
+      "dateChecked": "2026-11-30",
+      "status": "verified",
+      "supports": "The library teaches SIFT as a method of checking online material and its source context."
+    },
+    {
+      "id": "cai-old",
+      "title": null,
+      "publisher": "Content Authenticity Initiative",
+      "url": "https://opensource.contentauthenticity.org/docs/faqs",
+      "sourceType": "verification educator",
+      "datePublished": null,
+      "dateChecked": "2026-11-30",
+      "status": "needs verification",
+      "supports": "No claim is assigned because the supplied URL returned 404."
+    },
+    {
+      "id": "c2pa-old",
+      "title": null,
+      "publisher": "Coalition for Content Provenance and Authenticity",
+      "url": "https://c2pa.org/public-draft/Guidance.html",
+      "sourceType": "standards body",
+      "datePublished": null,
+      "dateChecked": "2026-11-30",
+      "status": "needs verification",
+      "supports": "No claim is assigned because the supplied URL returned 404."
+    }
+  ],
+  "unverified": [
+    "An oldest-first search can surface an earlier indexed copy, but cannot establish the earliest copy that exists. No sorting instruction published.",
+    "The supplied obsolete links do not substantiate the blanket claims about screenshots or frequency of platform stripping.",
+    "Training studies use different samples and measures. The page does not publish a general training-effect or symmetry claim."
+  ]
+}

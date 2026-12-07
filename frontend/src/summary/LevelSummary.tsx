@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { forensicsApi, type ForensicsResult } from '../api/client'
 import type { AnalysisResult } from '../data/mock'
 import { streamLevelSummary, type SummaryLevel } from './summaryApi'
@@ -16,6 +17,139 @@ interface CachedSummary {
   notices: string[]
 }
 
+interface GlossaryEntry {
+  term: string
+  aliases: string[]
+  definition: string
+}
+
+const GLOSSARY: GlossaryEntry[] = [
+  {
+    term: 'Error Level Analysis',
+    aliases: ['Error Level Analysis (ELA)', 'Error Level Analysis', 'ELA'],
+    definition: 'A comparison between the image and a JPEG re-save. Differences can be measured, but they do not prove that an image was edited.',
+  },
+  {
+    term: 'Laplacian variance',
+    aliases: ['Laplacian variance'],
+    definition: 'A measurement of how much fine edge detail varies within an image area. It is not a direct test for AI generation.',
+  },
+  {
+    term: 'C2PA',
+    aliases: ['C2PA'],
+    definition: 'A standard for attaching content-origin and editing information to media. Not detecting it does not prove that an image is fake.',
+  },
+  {
+    term: 'Baseline',
+    aliases: ['comparison baseline', 'reference baseline', 'baseline', 'baselines'],
+    definition: 'A trusted comparison value used to interpret a measurement. Without one, a number has limited meaning by itself.',
+  },
+  {
+    term: 'Outlier blocks',
+    aliases: ['outlier blocks', 'outlier block'],
+    definition: 'Small image sections whose measured values differ from the average under a chosen rule. They are not automatically edited areas.',
+  },
+]
+
+const aliasToEntry = new Map(
+  GLOSSARY.flatMap((entry) => entry.aliases.map((alias) => [alias.toLowerCase(), entry] as const)),
+)
+const glossaryPattern = GLOSSARY
+  .flatMap((entry) => entry.aliases)
+  .sort((left, right) => right.length - left.length)
+  .map((alias) => {
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const start = /^\w/.test(alias) ? '\\b' : ''
+    const end = /\w$/.test(alias) ? '\\b' : ''
+    return `${start}${escaped}${end}`
+  })
+  .join('|')
+const glossaryMatcher = new RegExp(`(${glossaryPattern})`, 'gi')
+
+function SummaryWithGlossary({ summary, level }: { summary: string; level: SummaryLevel }) {
+  const [openId, setOpenId] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    setOpenId(null)
+  }, [summary, level])
+
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target as Element | null
+      if (!target?.closest('[data-glossary-trigger], [data-glossary-popover]')) setOpenId(null)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenId(null)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [])
+
+  const renderGlossaryText = (text: string, paragraphIndex: number) => {
+    if (level === 'beginner') return text
+    const nodes: Array<string | JSX.Element> = []
+    let cursor = 0
+    for (const match of text.matchAll(glossaryMatcher)) {
+      const matched = match[0]
+      const start = match.index ?? 0
+      if (start > cursor) nodes.push(text.slice(cursor, start))
+      const entry = aliasToEntry.get(matched.toLowerCase())
+      if (!entry) {
+        nodes.push(matched)
+      } else {
+        const id = `glossary-${paragraphIndex}-${start}`
+        const definitionId = `${id}-definition`
+        const isOpen = openId === id
+        nodes.push(
+          <span className="level-summary__glossary" key={id}>
+            <button
+              type="button"
+              className="level-summary__glossary-trigger"
+              data-glossary-trigger
+              aria-expanded={isOpen}
+              aria-describedby={isOpen ? definitionId : undefined}
+              onClick={() => setOpenId(isOpen ? null : id)}
+            >
+              {matched}
+            </button>
+            {isOpen && (
+              <span
+                className="level-summary__glossary-popover"
+                id={definitionId}
+                role="dialog"
+                aria-label={`${entry.term} definition`}
+                data-glossary-popover
+              >
+                <strong>{entry.term}</strong>
+                <span>{entry.definition}</span>
+                <Link className="level-summary__glossary-link" to="/learn">
+                  Explore on the Learn page
+                </Link>
+              </span>
+            )}
+          </span>,
+        )
+      }
+      cursor = start + matched.length
+    }
+    if (cursor < text.length) nodes.push(text.slice(cursor))
+    return nodes
+  }
+
+  return (
+    <div ref={rootRef}>
+      {summary.split(/\n\s*\n/).filter(Boolean).map((paragraph, index) => (
+        <p key={index}>{renderGlossaryText(paragraph, index)}</p>
+      ))}
+    </div>
+  )
+}
+
 const FORENSICS_UNAVAILABLE = 'Forensic checks were unavailable, so this summary uses the detector result only.'
 const PREVIEW_UNAVAILABLE = 'The image preview is unavailable, so this summary uses the detector result only.'
 const SUMMARY_TRUNCATED = 'This summary was cut short. You can regenerate it for a complete version.'
@@ -27,6 +161,7 @@ export function LevelSummary({ result, previewUrl }: Props) {
   const [notices, setNotices] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [simulated, setSimulated] = useState(false)
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle')
   const controllerRef = useRef<AbortController | null>(null)
   const forensicsRef = useRef<ForensicsResult | null>(null)
   const forensicsCheckedRef = useRef(false)
@@ -36,6 +171,21 @@ export function LevelSummary({ result, previewUrl }: Props) {
   const cached = cachedLevels.has(level)
 
   useEffect(() => () => controllerRef.current?.abort(), [])
+
+  useEffect(() => {
+    setCopyStatus('idle')
+  }, [summary, level])
+
+  const copySummary = async () => {
+    if (!summary) return
+    try {
+      await navigator.clipboard.writeText(summary)
+      setCopyStatus('copied')
+      window.setTimeout(() => setCopyStatus('idle'), 2000)
+    } catch {
+      setCopyStatus('error')
+    }
+  }
 
   const generate = async () => {
     if (busy) return
@@ -107,6 +257,9 @@ export function LevelSummary({ result, previewUrl }: Props) {
   return (
     <section className="level-summary" aria-label="Detailed summary">
       <h2>Detailed summary</h2>
+      {result.detectionError && (
+        <p role="status">Image detection is unavailable right now, so we can’t give a verdict for this image. <Link to="/spot-the-difference">Learn what clues to look for</Link>.</p>
+      )}
       <p>Generating a summary uploads your temporary preview to our server for in-memory forensic checks. Only text findings go to the AI summary service.</p>
       <div className="level-summary__controls">
         <label htmlFor="summary-level">Explanation level</label>
@@ -129,10 +282,24 @@ export function LevelSummary({ result, previewUrl }: Props) {
       </div>
       {notices.map((notice) => <p key={notice} className="level-summary__notice">{notice}</p>)}
       {simulated && <p className="level-summary__notice">Demo detection is active. Its verdict and score are simulated, so this summary cannot judge whether the image is AI-generated.</p>}
-      {error && <p role="alert" className="level-summary__error">{error}</p>}
-      <p role="status" className="level-summary__status">{busy ? 'Writing summary…' : error && summary ? 'Previous summary shown' : summary ? 'Summary ready' : ''}</p>
+      {error && (
+        <p role="alert" className="level-summary__error">
+          {error} <Link to="/spot-the-difference">Practice spotting signs of image manipulation</Link>.
+        </p>
+      )}
+      <div className="level-summary__result-bar">
+        <p role="status" className="level-summary__status">{busy ? 'Writing summary…' : error && summary ? 'Previous summary shown' : summary ? 'Summary ready' : ''}</p>
+        {summary && !busy && (
+          <button type="button" className="level-summary__copy" onClick={() => void copySummary()}>
+            {copyStatus === 'copied' ? 'Copied' : 'Copy summary'}
+          </button>
+        )}
+      </div>
+      {copyStatus === 'error' && (
+        <p role="alert" className="level-summary__error">Could not copy the summary. Please select and copy it manually.</p>
+      )}
       <div aria-busy={busy} className="level-summary__output">
-        {summary.split(/\n\s*\n/).filter(Boolean).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+        <SummaryWithGlossary summary={summary} level={level} />
       </div>
     </section>
   )

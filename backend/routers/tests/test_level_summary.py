@@ -94,6 +94,38 @@ def request_body(level="beginner"):
     }
 
 
+def request_body_with_forensics(level):
+    body = request_body(level)
+    body["forensics"] = {
+        "metadata": {
+            "available": True, "format": "JPEG", "software": "Camera App",
+            "camera_make": "Example", "camera_model": "Model One",
+        },
+        "ela": {"available": True, "mean_error": 0.28, "max_error": 7.0},
+        "noise": {
+            "available": True, "mean_block_variance": 56.02,
+            "std_block_variance": 144.33, "outlier_block_count": 141,
+            "block_size": 16, "total_blocks": 4056,
+            "outlier_rule": "Block variance differs from the mean by more than 2 standard deviations.",
+        },
+        "c2pa": {
+            "found": False, "detail": "No content credentials manifest detected.",
+            "claim_generator": None,
+        },
+    }
+    return body
+
+
+def structured_intermediate(sentence: str) -> str:
+    return (
+        "AI DETECTION:\nThe detector's explanation describes possible editing.\n"
+        "SUPPORTING OR CONFLICTING EVIDENCE:\n"
+        f"{sentence}\n"
+        "FORENSICS FINDINGS:\nThe checks are reported without assigning a direction.\n"
+        "OVERALL INTERPRETATION:\nThe available checks do not establish a conclusion."
+    )
+
+
 @pytest.mark.parametrize("level", ["beginner", "intermediate", "technical"])
 def test_streams_three_summary_levels(monkeypatch, level):
     monkeypatch.setenv("GROQ_API_KEY", "test-only")
@@ -171,6 +203,45 @@ def test_detector_evidence_uses_ui_badge_labels(verdict, label):
     assert "verdict" not in evidence
 
 
+@pytest.mark.parametrize("level", ["beginner", "intermediate", "technical"])
+def test_forensics_evidence_is_shaped_for_explanation_level(monkeypatch, level):
+    monkeypatch.setenv("GROQ_API_KEY", "test-only")
+    monkeypatch.setattr(level_summary, "DETECTION_PROVIDER", "openrouter")
+    monkeypatch.setattr(level_summary, "_check_summary_limit", lambda uid: "reservation-1")
+    monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
+
+    response = app_client().post("/api/summary/stream", json=request_body_with_forensics(level))
+
+    assert response.status_code == 200
+    evidence = json.loads(FakeClient.last_payload["messages"][1]["content"].split("\n", 1)[1])
+    forensics = evidence["forensics"]
+    if level == "beginner":
+        assert set(forensics) == {
+            "file_information", "compression_check", "pixel_noise_check",
+            "origin_information_check",
+        }
+        serialized = json.dumps(forensics).lower()
+        for technical_detail in (
+            "ela", "c2pa", "variance", "standard deviation", "block_size",
+            "mean_error", "max_error", "manifest", "camera_make", "software",
+        ):
+            assert technical_detail not in serialized
+        assert forensics["pixel_noise_check"] == {
+            "available": True, "different_patch_count": 141, "total_patch_count": 4056,
+        }
+    elif level == "intermediate":
+        assert forensics["ela"] == {
+            "available": True, "mean_error": 0.28, "max_error": 7.0,
+        }
+        assert "block_size" not in forensics["noise"]
+        assert "outlier_rule" not in forensics["noise"]
+        assert "detail" not in forensics["c2pa"]
+    else:
+        assert forensics["noise"]["block_size"] == 16
+        assert "outlier_rule" in forensics["noise"]
+        assert forensics["c2pa"]["detail"] == "No content credentials manifest detected."
+
+
 def test_compression_like_cues_require_caveat():
     detector = level_summary.DetectorEvidence(
         status="available", verdict="warn", confidence=55,
@@ -215,6 +286,71 @@ def test_forensics_null_does_not_require_forensic_comparison_sentence():
     assert not any("neither support nor contradict" in violation for violation in violations)
 
 
+@pytest.mark.parametrize("sentence", [
+    "The clear difference in wing texture is visible in the picture.",
+    "The values are not supplied with a baseline.",
+    "The score is high.",
+])
+def test_ordinary_wording_is_not_rejected(sentence):
+    assert REAL_SUMMARY_VALIDATOR(structured_intermediate(sentence), "intermediate") == []
+
+
+def test_unattributed_overall_lean_is_rejected():
+    text = structured_intermediate(
+        "The overall evidence points to signs that could be associated with AI generation, "
+        "but the available checks cannot confirm it."
+    )
+    violations = REAL_SUMMARY_VALIDATOR(text, "intermediate")
+    assert "states a directional conclusion without attributing it to the detector" in violations
+
+
+def test_detector_attributed_possible_editing_is_allowed():
+    assert REAL_SUMMARY_VALIDATOR(
+        structured_intermediate("The detector's explanation describes possible editing."),
+        "intermediate",
+    ) == []
+
+
+@pytest.mark.parametrize("phrase", level_summary._OUTPUT_PHRASE_BANS)
+def test_phrase_bans_still_fail(phrase):
+    violations = REAL_SUMMARY_VALIDATOR(
+        structured_intermediate(f"The report uses the phrase {phrase}."),
+        "intermediate",
+    )
+    assert any(f"contains prohibited phrase: {phrase}" == item for item in violations)
+
+
+@pytest.mark.parametrize("sentence", [
+    "The forensic measurement is high.",
+    "The mean error is low.",
+    "The variance appears significant.",
+])
+def test_grading_forensic_measurements_remains_banned(sentence):
+    violations = REAL_SUMMARY_VALIDATOR(structured_intermediate(sentence), "intermediate")
+    assert "grades a forensic measurement" in violations
+
+
+def test_prompt_does_not_quote_output_phrase_bans():
+    prompt = (level_summary.SYSTEM_GUIDANCE + " ".join(level_summary.LEVEL_STYLES.values())).lower()
+    assert all(phrase not in prompt for phrase in level_summary._OUTPUT_PHRASE_BANS)
+
+
+def test_beginner_prompt_requires_plain_vocabulary_without_naming_jargon():
+    prompt = level_summary.LEVEL_STYLES["beginner"].lower()
+    for plain_term in (
+        "automated check", "file information", "compression check",
+        "pixel-noise check", "small patches", "origin information",
+    ):
+        assert plain_term in prompt
+    for specialist_term in (
+        "c2pa", "manifest", "outlier", "variance", "definitive", "strong indicators",
+    ):
+        assert specialist_term not in prompt
+    assert "report it here and only here" in prompt
+    assert "do not include any measurements, numbers, method names" in prompt
+    assert "do not mention the pixel-noise check again" in prompt
+
+
 @pytest.mark.parametrize("level,text", [
     ("beginner", "This metadata text " + "word " * 100),
     ("intermediate", "The credential was not embedded. " + "word " * 170),
@@ -224,9 +360,50 @@ def test_summary_validator_rejects_banned_language(level, text):
     assert REAL_SUMMARY_VALIDATOR(text, level)
 
 
-def test_summary_validator_rejects_unformatted_thousands():
-    text = "word " * 95 + "There were 1184 patches."
-    assert "contains an unformatted number of 1,000 or more" in REAL_SUMMARY_VALIDATOR(text, "beginner")
+def test_unformatted_thousands_are_a_prompt_preference_not_a_hard_failure():
+    text = structured_intermediate("There were 1184 patches.")
+    assert "contains an unformatted number of 1,000 or more" not in REAL_SUMMARY_VALIDATOR(
+        text, "intermediate",
+    )
+
+
+def test_beginner_jargon_and_extra_numbers_are_not_hard_failures():
+    text = (
+        "FINDINGS:\nThe automated check reported possible manipulation.\n"
+        "CONFIDENCE SCORE:\nThe score was 75 out of 100.\n"
+        "REASONS FOR RESULT:\nThe detector described texture differences.\n"
+        "FORENSICS OVERVIEW:\nThe C2PA manifest check and metadata check reported 48 of 1184 "
+        "patches using 16-pixel blocks.\n"
+        "BOTTOM LINE:\nThe result is not proof."
+    )
+    violations = REAL_SUMMARY_VALIDATOR(text, "beginner", detector_available=True)
+    assert not any("prohibited phrase" in item for item in violations)
+    assert not any("beginner summary has" in item for item in violations)
+
+
+@pytest.mark.parametrize("wording", [
+    "The forensic checks cannot confirm or refute the detector result.",
+    "The forensic checks cannot tell whether the image is AI-generated or edited.",
+])
+def test_forensic_neutrality_accepts_natural_equivalent_wording(wording):
+    text = structured_intermediate(wording)
+    violations = REAL_SUMMARY_VALIDATOR(
+        text, "intermediate", detector_available=True, forensics_available=True,
+    )
+    assert not any("cannot confirm or refute" in item for item in violations)
+
+
+def test_forensic_neutrality_is_prompt_guidance_not_a_hard_phrase_requirement():
+    text = structured_intermediate("The measurements are reported with their limitations.")
+    violations = REAL_SUMMARY_VALIDATOR(
+        text, "intermediate", detector_available=True, forensics_available=True,
+    )
+    assert not any("cannot confirm or refute" in item for item in violations)
+
+
+def test_model_prompt_does_not_introduce_unavailable_exif_term():
+    prompt = (level_summary.SYSTEM_GUIDANCE + " ".join(level_summary.LEVEL_STYLES.values())).lower()
+    assert "exif" not in prompt
 
 
 def test_validated_summary_is_split_without_changing_text():
