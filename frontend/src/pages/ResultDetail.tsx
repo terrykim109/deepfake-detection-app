@@ -1,6 +1,6 @@
 import { Navigate, useParams } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
-import { useAppState } from '../state/AppState'
+import { hasManipulationScore, useAppState } from '../state/AppState'
 import { Card, PageHeader, ScoreDial, VerdictBadge } from '../components/ui'
 
 /* Figma frame "Result from History" (20:45) — the score ellipse and summary. */
@@ -16,7 +16,7 @@ export const ResultDetail: React.FC = () => {
       <PageHeader title="Saved result" />
 
       <Card className="detail-card" padding="lg">
-        <ScoreDial value={result.confidence} verdict={result.verdict} />
+        <ScoreDial value={hasManipulationScore(result.verdictLabel) ? result.confidence : null} verdict={result.verdict} />
         <VerdictBadge verdict={result.verdict} label={result.verdictLabel} />
 
         <p className="detail-text">{result.summary}</p>
