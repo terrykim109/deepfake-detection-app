@@ -33,6 +33,57 @@ def test_analysis_requests_group_by_week_and_classify_outcomes():
     }
 
 
+def test_analysis_requests_group_by_eastern_date_near_utc_midnight():
+    result = aggregate_analysis_requests(
+        [
+            {
+                "createdAt": "2026-12-08T00:30:00+00:00",
+                "completedAt": "2026-12-08T00:30:00+00:00",
+                "status": "success",
+            }
+        ],
+        interval="daily",
+    )
+
+    assert result["buckets"] == [
+        {
+            "period": "2026-12-07",
+            "totalAnalyses": 1,
+            "successfulAnalyses": 1,
+            "failedAnalyses": 0,
+        }
+    ]
+
+
+def test_analysis_requests_group_eastern_week_and_month_boundaries():
+    weekly = aggregate_analysis_requests(
+        [{"completedAt": "2026-12-07T00:30:00+00:00", "status": "success"}],
+        interval="weekly",
+    )
+    monthly = aggregate_analysis_requests(
+        [{"completedAt": "2026-12-01T00:30:00+00:00", "status": "success"}],
+        interval="monthly",
+    )
+
+    assert weekly["buckets"][0]["period"] == "2026-11-30"
+    assert monthly["buckets"][0]["period"] == "2026-11"
+
+
+def test_analysis_requests_respect_eastern_daylight_saving_transition():
+    result = aggregate_analysis_requests(
+        [
+            {"completedAt": "2026-03-08T04:30:00+00:00", "status": "success"},
+            {"completedAt": "2026-03-08T07:30:00+00:00", "status": "success"},
+        ],
+        interval="daily",
+    )
+
+    assert [bucket["period"] for bucket in result["buckets"]] == [
+        "2026-03-07",
+        "2026-03-08",
+    ]
+
+
 def test_daily_metrics_group_into_months_and_derive_successes():
     result = aggregate_daily_metrics(
         [
@@ -51,6 +102,15 @@ def test_daily_metrics_group_into_months_and_derive_successes():
             "failedAnalyses": 3,
         }
     ]
+
+
+def test_daily_metrics_keep_existing_date_only_calendar_day():
+    result = aggregate_daily_metrics(
+        [{"date": "2026-12-07", "totalAnalyses": 2, "totalFailures": 0}],
+        interval="daily",
+    )
+
+    assert result["buckets"][0]["period"] == "2026-12-07"
 
 
 def test_invalid_interval_is_rejected():

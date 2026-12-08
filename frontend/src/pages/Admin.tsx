@@ -76,17 +76,29 @@ function formatPipelineStatus(value: string | null): string {
   return value
 }
 
+function getEasternCalendarDate(date: Date): { year: number; month: number; day: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Toronto',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const part = (type: 'year' | 'month' | 'day') => Number(parts.find((item) => item.type === type)?.value)
+  return { year: part('year'), month: part('month'), day: part('day') }
+}
+
 function getAnalysisPeriod(analysis: AdminAnalysis, interval: AdminInterval): string | null {
   const timestamp = analysis.completedAt || analysis.createdAt
   if (!timestamp) return null
   const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return null
-  const year = date.getUTCFullYear()
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(date.getUTCDate()).padStart(2, '0')
+  const easternDate = getEasternCalendarDate(date)
+  const year = easternDate.year
+  const month = String(easternDate.month).padStart(2, '0')
+  const day = String(easternDate.day).padStart(2, '0')
   if (interval === 'monthly') return `${year}-${month}`
   if (interval === 'weekly') {
-    const monday = new Date(Date.UTC(year, date.getUTCMonth(), date.getUTCDate()))
+    const monday = new Date(Date.UTC(year, easternDate.month - 1, easternDate.day))
     const weekday = monday.getUTCDay() || 7
     monday.setUTCDate(monday.getUTCDate() - weekday + 1)
     return monday.toISOString().slice(0, 10)

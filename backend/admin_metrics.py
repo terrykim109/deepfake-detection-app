@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Iterable
+from zoneinfo import ZoneInfo
+
+_EASTERN_TIME = ZoneInfo("America/Toronto")
 
 
 def _parse_datetime(value: Any) -> datetime | None:
@@ -18,12 +21,14 @@ def _parse_datetime(value: Any) -> datetime | None:
 
 
 def _period_key(value: datetime, interval: str) -> str:
-    value = value.astimezone(timezone.utc)
+    return _period_key_for_date(value.astimezone(_EASTERN_TIME).date(), interval)
+
+
+def _period_key_for_date(value: date, interval: str) -> str:
     if interval == "daily":
-        return value.strftime("%Y-%m-%d")
+        return value.isoformat()
     if interval == "weekly":
-        start = value.date()
-        start = start.fromordinal(start.toordinal() - start.weekday())
+        start = value.fromordinal(value.toordinal() - value.weekday())
         return start.isoformat()
     return value.strftime("%Y-%m")
 
@@ -80,10 +85,19 @@ def aggregate_daily_metrics(
 
     buckets: dict[str, dict[str, int]] = defaultdict(_empty_bucket)
     for metric in metrics:
-        timestamp = _parse_datetime(metric.get("date"))
-        if timestamp is None:
-            continue
-        bucket = buckets[_period_key(timestamp, interval)]
+        raw_date = metric.get("date")
+        period = None
+        if isinstance(raw_date, str) and len(raw_date.strip()) == 10:
+            try:
+                period = _period_key_for_date(date.fromisoformat(raw_date.strip()), interval)
+            except ValueError:
+                pass
+        if period is None:
+            timestamp = _parse_datetime(raw_date)
+            if timestamp is None:
+                continue
+            period = _period_key(timestamp, interval)
+        bucket = buckets[period]
         total = _number(metric.get("totalAnalyses"))
         failures = _number(metric.get("totalFailures"))
         bucket["totalAnalyses"] += total
