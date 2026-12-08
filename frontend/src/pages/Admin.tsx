@@ -9,6 +9,7 @@ import {
 } from '../api/client'
 import { Alert, Card, EmptyState, PageHeader, Select, Spinner } from '../components/ui'
 import { Modal } from '../components/Modal'
+import { getUsageBucketForPeriod } from './adminUsage'
 
 const INTERVAL_OPTIONS = [
   { value: 'daily', label: 'Daily' },
@@ -304,6 +305,7 @@ export const Admin: React.FC = () => {
     ? usage.buckets[usage.buckets.length - 1]
     : null
   const activePeriod = analysisPeriod ?? latestBucket?.period ?? null
+  const selectedBucket = getUsageBucketForPeriod(usage, activePeriod)
   const periodAnalyses = latestBucket
     ? analyses.filter((analysis) => getAnalysisPeriod(analysis, interval) === activePeriod)
     : []
@@ -362,22 +364,22 @@ export const Admin: React.FC = () => {
           ) : usage ? (
             <>
               <div className="admin-stats">
-                <button className="admin-stat-button" type="button" onClick={() => { setAnalysisPeriod(latestBucket?.period ?? null); setAnalysisFilter('all'); setAnalysisView('list') }}>
+                <button className="admin-stat-button" type="button" onClick={() => { setAnalysisPeriod(activePeriod); setAnalysisFilter('all'); setAnalysisView('list') }}>
                   <Card className="admin-stat" padding="md" interactive={analysisView === 'list' && analysisFilter === 'all'}>
                   <p className="admin-stat__label">Total analyses</p>
-                  <p className="admin-stat__value">{latestBucket?.totalAnalyses ?? 0}</p>
+                  <p className="admin-stat__value">{selectedBucket?.totalAnalyses ?? 0}</p>
                   </Card>
                 </button>
-                <button className="admin-stat-button" type="button" onClick={() => { setAnalysisPeriod(latestBucket?.period ?? null); setAnalysisFilter('successful'); setAnalysisView('list') }}>
+                <button className="admin-stat-button" type="button" onClick={() => { setAnalysisPeriod(activePeriod); setAnalysisFilter('successful'); setAnalysisView('list') }}>
                   <Card className="admin-stat" padding="md" interactive={analysisFilter === 'successful'}>
                   <p className="admin-stat__label">Successful</p>
-                  <p className="admin-stat__value">{latestBucket?.successfulAnalyses ?? 0}</p>
+                  <p className="admin-stat__value">{selectedBucket?.successfulAnalyses ?? 0}</p>
                   </Card>
                 </button>
-                <button className="admin-stat-button" type="button" onClick={() => { setAnalysisPeriod(latestBucket?.period ?? null); setAnalysisFilter('failed'); setAnalysisView('list') }}>
+                <button className="admin-stat-button" type="button" onClick={() => { setAnalysisPeriod(activePeriod); setAnalysisFilter('failed'); setAnalysisView('list') }}>
                   <Card className="admin-stat" padding="md" interactive={analysisFilter === 'failed'}>
                   <p className="admin-stat__label">Failed</p>
-                  <p className="admin-stat__value">{latestBucket?.failedAnalyses ?? 0}</p>
+                  <p className="admin-stat__value">{selectedBucket?.failedAnalyses ?? 0}</p>
                   </Card>
                 </button>
               </div>
@@ -408,7 +410,7 @@ export const Admin: React.FC = () => {
                             <th aria-sort={sortAria(analysisSort, 'user')}><button className="admin-sort-button" type="button" onClick={() => setAnalysisSort((sort) => toggleSort(sort, 'user'))}>User{sortArrow(analysisSort, 'user')}</button></th>
                             <th aria-sort={sortAria(analysisSort, 'status')}><button className="admin-sort-button" type="button" onClick={() => setAnalysisSort((sort) => toggleSort(sort, 'status'))}>Status{sortArrow(analysisSort, 'status')}</button></th>
                             <th aria-sort={sortAria(analysisSort, 'completed')}><button className="admin-sort-button" type="button" onClick={() => setAnalysisSort((sort) => toggleSort(sort, 'completed'))}>Completed{sortArrow(analysisSort, 'completed')}</button></th>
-                            <th aria-sort={sortAria(analysisSort, 'confidence')}><button className="admin-sort-button" type="button" onClick={() => setAnalysisSort((sort) => toggleSort(sort, 'confidence'))}>Confidence{sortArrow(analysisSort, 'confidence')}</button></th>
+                            <th className="admin-table__numeric" aria-sort={sortAria(analysisSort, 'confidence')}><button className="admin-sort-button" type="button" onClick={() => setAnalysisSort((sort) => toggleSort(sort, 'confidence'))}>Manipulation score{sortArrow(analysisSort, 'confidence')}</button></th>
                           </tr></thead>
                           <tbody>{sortedAnalyses.map((analysis) => (
                             <tr key={analysis.requestId}>
@@ -424,7 +426,7 @@ export const Admin: React.FC = () => {
                               <td>{userEmails.get(analysis.userId) || analysis.userId || '—'}</td>
                               <td>{analysis.status || 'Unknown'}</td>
                               <td>{formatDate(analysis.completedAt || analysis.createdAt)}</td>
-                              <td>{analysis.confidence == null ? '—' : `${analysis.confidence}%`}</td>
+                              <td className="admin-table__numeric">{analysis.confidence == null ? '—' : `${analysis.confidence}%`}</td>
                             </tr>
                           ))}</tbody>
                         </table>
@@ -515,7 +517,7 @@ export const Admin: React.FC = () => {
             <dl className="admin-detail-grid">
               <div className="admin-detail-grid__full"><dt>User</dt><dd>{analysisDetail.email || analysisDetail.userId || '—'}</dd></div>
               <div><dt>Status</dt><dd>{analysisDetail.status || 'Unknown'}</dd></div>
-              <div><dt>Confidence</dt><dd>{analysisDetail.confidence == null ? '—' : `${analysisDetail.confidence}%`}</dd></div>
+              <div><dt>Manipulation</dt><dd>{analysisDetail.confidence == null ? '—' : `${analysisDetail.confidence}%`}</dd></div>
               <div><dt>Started</dt><dd>{formatDateTime(analysisDetail.startedAt || analysisDetail.createdAt)}</dd></div>
               <div><dt>Completed</dt><dd>{formatDateTime(analysisDetail.completedAt)}</dd></div>
               <div><dt>Reverse search</dt><dd>{formatPipelineStatus(analysisDetail.reverseSearchStatus)}</dd></div>

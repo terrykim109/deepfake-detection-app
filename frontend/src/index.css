@@ -1274,6 +1274,7 @@
   grid-template-columns: minmax(180px, 220px) minmax(0, 1fr);
   gap: var(--space-6);
   align-items: start;
+  margin-top: var(--space-4);
 }
 .admin-layout__main {
   min-width: 0;
@@ -1569,6 +1570,13 @@
   font-size: var(--fs-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+.admin-table th.admin-table__numeric,
+.admin-table td.admin-table__numeric {
+  text-align: center;
+}
+.admin-table th.admin-table__numeric .admin-sort-button {
+  text-align: center;
 }
 .admin-sort-button {
   display: block;
