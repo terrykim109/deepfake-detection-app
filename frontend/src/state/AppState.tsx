@@ -141,6 +141,11 @@ function toHistorySafe(result: AnalysisResult): AnalysisResult {
   }
 }
 
+/** False for a failed or incomplete run, whose stored score is a placeholder 0. */
+export function hasManipulationScore(verdictLabel: string | null | undefined): boolean {
+  return !UNAVAILABLE_RESULT_LABELS.has((verdictLabel ?? '').trim().toLowerCase())
+}
+
 export function isFlaggedAsManipulated(result: AnalysisResult): boolean {
   return (
     (result.verdict === 'fake' || result.verdict === 'warn') &&

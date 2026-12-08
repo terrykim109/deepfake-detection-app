@@ -156,8 +156,16 @@ export const ImageZoom: React.FC<ImageZoomProps> = ({ src, alt, findings = [] })
     const nx = (stageX - contentBox.left) / contentBox.width
     const ny = (stageY - contentBox.top) / contentBox.height
 
-    const hit = findings.find((f) => pointInFinding(nx, ny, f))
-    if (hit) setActiveId(hit.id)
+    // Regions overlap (skin texture usually covers the whole face), so keep
+    // the region the user picked while it is still under the center, and
+    // otherwise prefer the smallest region there.
+    setActiveId((prev) => {
+      const current = findings.find((f) => f.id === prev)
+      if (current && pointInFinding(nx, ny, current)) return prev
+      const hits = findings.filter((f) => pointInFinding(nx, ny, f))
+      if (hits.length === 0) return prev
+      return hits.reduce((a, b) => (b.w * b.h < a.w * a.h ? b : a)).id
+    })
   }, [scale, offset, contentBox, findings])
 
   const onPointerDown = (e: React.PointerEvent) => {

@@ -225,7 +225,7 @@ export const StyleGuide: React.FC = () => {
               ))}
             </div>
             <div className="sg-row">
-              <ScoreDial value={85} verdict="real" />
+              <ScoreDial value={15} verdict="real" />
               <ScoreDial value={87} verdict="fake" />
               <ScoreDial value={null} verdict="warn" />
               <ScoreDial value={null} verdict="failed" label="N/A" />

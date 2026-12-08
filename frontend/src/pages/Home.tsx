@@ -6,7 +6,7 @@ import {
   type DashboardRecentAnalysis,
 } from '../api/client'
 import { AppShell } from '../components/AppShell'
-import { isFlaggedAsManipulated, useAppState } from '../state/AppState'
+import { hasManipulationScore, isFlaggedAsManipulated, useAppState } from '../state/AppState'
 import {
   Alert,
   Button,
@@ -378,8 +378,8 @@ export const Home: React.FC = () => {
                                 Verdict not recorded
                               </span>
                             )}
-                            {typeof item.confidence === 'number' && (
-                              <span>{item.confidence}% confidence</span>
+                            {typeof item.confidence === 'number' && hasManipulationScore(item.verdictLabel) && (
+                              <span>Manipulation score {Math.round(item.confidence)}/100</span>
                             )}
                           </span>
                           {formattedDate && (

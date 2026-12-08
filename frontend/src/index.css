@@ -482,7 +482,9 @@
 
 .upload-card__body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  /* The rail grows until every fact fits on one line (about 510px), but never
+     much past half the card, so small laptops still get a usable drop zone */
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
   gap: var(--space-6);
   align-items: start;
   padding: var(--space-6);
@@ -711,16 +713,21 @@
   color: var(--secondary-text);
 }
 .result-chip svg { width: 14px; height: 14px; }
-.result-hero__verdict { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-5); }
+/* The title takes the leftover width (basis 0) and its longest word sets
+   its minimum, so the score only drops below it when even that won't fit.
+   cqi scales the title with the card rather than the window. */
+.result-hero__verdict { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-5); }
 .result-verdict {
+  flex: 1 1 0;
   max-width: 11ch;
-  font-size: clamp(2.5rem, 3vw + 0.75rem, 4rem);
+  font-size: clamp(2rem, 8cqi, 4rem);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.02em;
   color: var(--verdict-ink);
 }
-.result-score { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+/* margin-left keeps the score on the right when it does wrap (narrow phones) */
+.result-score { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-left: auto; }
 .result-score__number {
   font-size: clamp(3.5rem, 3vw + 1.75rem, 5rem);
   font-weight: 700;

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { Modal } from '../components/Modal'
-import { isFlaggedAsManipulated, useAppState, type SortOrder } from '../state/AppState'
+import { hasManipulationScore, isFlaggedAsManipulated, useAppState, type SortOrder } from '../state/AppState'
 import { Alert, Button, Card, EmptyState, IconButton, PageHeader, Select, TextField, Toast, TrashIcon, VerdictBadge } from '../components/ui'
 
 const SORT_OPTIONS = [
@@ -147,7 +147,9 @@ export const History: React.FC = () => {
                     <span className="history-row-name">{row.fileName}</span>
                     <span className="history-row-meta">
                       <VerdictBadge verdict={row.verdict} label={row.verdictLabel} size="sm" />
-                      <span>{row.confidence}% confidence</span>
+                      {hasManipulationScore(row.verdictLabel) && (
+                        <span>Manipulation score {Math.round(row.confidence)}/100</span>
+                      )}
                     </span>
                     <span className="history-row-time">{row.timestamp}</span>
                   </span>
