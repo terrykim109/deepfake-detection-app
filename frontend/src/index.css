@@ -482,7 +482,9 @@
 
 .upload-card__body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  /* The rail grows until every fact fits on one line (about 510px), but never
+     much past half the card, so small laptops still get a usable drop zone */
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
   gap: var(--space-6);
   align-items: start;
   padding: var(--space-6);
