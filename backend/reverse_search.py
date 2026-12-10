@@ -15,6 +15,7 @@ ONLINE_SEARCH_DISCLAIMER = (
 )
 
 _MAX_RESULTS = 20
+_GOOGLE_SEARCH_LANDING_PATHS = {"/webhp", "/search", "/imghp"}
 
 
 def _domain(value: str | None) -> str:
@@ -28,6 +29,16 @@ def _domain(value: str | None) -> str:
     except Exception:
         return raw
     return host[4:] if host.startswith("www.") else host
+
+
+def _is_generic_google_search_landing(link: str) -> bool:
+    try:
+        candidate = link if "://" in link or link.startswith("//") else f"//{link}"
+        parsed = urlparse(candidate)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower().removeprefix("www.").rstrip(".")
+    return host == "google.com" and parsed.path.rstrip("/") in _GOOGLE_SEARCH_LANDING_PATHS
 
 
 def _normalize_item(item: dict[str, Any], match_type: str) -> dict[str, Any] | None:
@@ -54,13 +65,18 @@ def _normalize_item(item: dict[str, Any], match_type: str) -> dict[str, Any] | N
     }
 
 
-def _empty_payload(*, status: str, error: str | None = None) -> dict[str, Any]:
+def _empty_payload(
+    *,
+    status: str,
+    error: str | None = None,
+    related_count: int = 0,
+) -> dict[str, Any]:
     return {
         "status": status,
         "total_count": 0,
         "exact_count": 0,
         "visual_count": 0,
-        "related_count": 0,
+        "related_count": related_count,
         "results": [],
         "error": error,
         "disclaimer": ONLINE_SEARCH_DISCLAIMER,
@@ -138,18 +154,20 @@ async def reverse_image_search(image_url: str) -> dict[str, Any]:
     for item in exact_raw:
         if isinstance(item, dict):
             normalized = _normalize_item(item, "exact")
-            if normalized:
+            if normalized and not _is_generic_google_search_landing(normalized["link"]):
                 results.append(normalized)
     for item in visual_raw:
         if isinstance(item, dict):
             normalized = _normalize_item(item, "visual")
-            if normalized:
+            if normalized and not _is_generic_google_search_landing(normalized["link"]):
                 results.append(normalized)
+
+    related_links: set[str] = set()
     for item in related_raw:
         if isinstance(item, dict):
             normalized = _normalize_item(item, "related")
             if normalized:
-                results.append(normalized)
+                related_links.add(normalized["link"])
 
     # De-dupe by link while preserving exact-before-visual order
     seen: set[str] = set()
@@ -164,11 +182,11 @@ async def reverse_image_search(image_url: str) -> dict[str, Any]:
     unique = unique[:_MAX_RESULTS]
     exact_count = sum(1 for r in unique if r["match_type"] == "exact")
     visual_count = sum(1 for r in unique if r["match_type"] == "visual")
-    related_count = sum(1 for r in unique if r["match_type"] == "related")
-    total = len(unique)
+    related_count = min(len(related_links), _MAX_RESULTS)
+    total = exact_count + visual_count
 
     if total == 0:
-        return _empty_payload(status="empty")
+        return _empty_payload(status="empty", related_count=related_count)
 
     return {
         "status": "ok",
