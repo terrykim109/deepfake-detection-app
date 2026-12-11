@@ -16,6 +16,26 @@ function matchClass(matchType: OnlineSearchHit['matchType']): string {
   return 'online-search__badge online-search__badge--related'
 }
 
+function StatsGrid({ data }: { data: OnlineSearchInfo }) {
+  const items = [
+    { value: data.totalCount, label: 'Results found', hint: 'Exact + visually similar' },
+    { value: data.exactCount, label: 'Exact matches', hint: 'The same image, found online' },
+    { value: data.visualCount, label: 'Visual matches', hint: 'Visually similar images' },
+    { value: data.relatedCount, label: 'Related content', hint: 'Related results from the search' },
+  ]
+  return (
+    <div className="summary-stats">
+      {items.map((item) => (
+        <div className="summary-stats__item" key={item.label}>
+          <p className="summary-stats__number">{item.value}</p>
+          <p className="summary-stats__label">{item.label}</p>
+          <p className="summary-stats__hint">{item.hint}</p>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function ResultRow({ item }: { item: OnlineSearchHit }) {
   return (
     <li className="online-search__item">
@@ -61,7 +81,7 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
     <section className="online-search" aria-labelledby="online-search-title">
       <div className="online-search__header">
         <h2 id="online-search-title" className="online-search__title-heading">
-          Seen online
+          Reverse image search
         </h2>
         {countLabel ? <p className="online-search__count">{countLabel}</p> : null}
       </div>
@@ -73,30 +93,15 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
           {data.error || 'Online search could not be completed. Deepfake detection results above are unaffected.'}
         </p>
       ) : data.status === 'empty' || results.length === 0 ? (
-        <p className="online-search__state" role="status">
-          No matching or visually similar images were found online for this upload.
-        </p>
+        <>
+          <StatsGrid data={data} />
+          <p className="online-search__state" role="status">
+            No matching or visually similar images were found online for this upload.
+          </p>
+        </>
       ) : (
         <>
-          {(data.exactCount > 0 || data.visualCount > 0) && (
-            <p className="online-search__breakdown">
-              {data.exactCount > 0 ? (
-                <span>
-                  {data.exactCount} exact match{data.exactCount === 1 ? '' : 'es'}
-                </span>
-              ) : null}
-              {data.exactCount > 0 && data.visualCount > 0 ? <span aria-hidden="true"> · </span> : null}
-              {data.visualCount > 0 ? (
-                <span>
-                  {data.visualCount} visually similar
-                  {data.relatedCount > 0 ? ` · ${data.relatedCount} related` : ''}
-                </span>
-              ) : data.relatedCount > 0 ? (
-                <span>{data.relatedCount} related</span>
-              ) : null}
-            </p>
-          )}
-
+          <StatsGrid data={data} />
           <ul className="online-search__list">
             {results.slice(0, PREVIEW_COUNT).map((item) => (
               <ResultRow key={`${item.matchType}:${item.link}`} item={item} />
@@ -115,6 +120,8 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
           ) : null}
         </>
       )}
+
+      {data ? <p className="online-search__disclaimer">{data.disclaimer}</p> : null}
 
       {showAll && (
         <Modal

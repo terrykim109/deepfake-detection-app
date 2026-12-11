@@ -1,30 +1,248 @@
-import { Navigate, useParams } from 'react-router-dom'
+import React from 'react'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { hasManipulationScore, useAppState } from '../state/AppState'
-import { Card, PageHeader, ScoreDial, VerdictBadge } from '../components/ui'
+import { ArrowLeftIcon, Button, VerdictBadge } from '../components/ui'
+import { cx } from '../components/ui/cx'
+import type { AnalysisResult } from '../data/mock'
 
-/* Figma frame "Result from History" (20:45) — the score ellipse and summary. */
+/* Historical detail — mirrors the live Results hierarchy (verdict hero,
+   reverse-search summary, file-forensics summary) using only the fields
+   that were persisted. Older records without summaries simply omit those
+   sections; no heatmaps or result URLs are attempted. */
+
+function formatNumber(value: number | null | undefined): string {
+  return value === null || value === undefined ? '—' : String(value)
+}
+
+function formatMetric(value: number | null | undefined): string {
+  return value === null || value === undefined ? '—' : value.toFixed(2)
+}
+
+function formatOutliers(
+  count: number | null | undefined,
+  total: number | null | undefined,
+): string {
+  if (count === null || count === undefined) return '—'
+  if (!total) return String(count)
+  return `${count} / ${total} (${((100 * count) / total).toFixed(1)}%)`
+}
+
+function formatFileSize(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) return '—'
+  return bytes >= 1024 * 1024
+    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <>
+    <dt>{label}</dt>
+    <dd>{children}</dd>
+  </>
+)
+
+const ReverseSearchSection: React.FC<{ result: AnalysisResult }> = ({ result }) => {
+  const summary = result.reverseSearchSummary
+  if (!summary) return null
+  const failed = summary.status === 'error'
+  const stats = [
+    { value: summary.totalCount, label: 'Results found', hint: 'Exact + visually similar' },
+    { value: summary.exactCount, label: 'Exact matches', hint: 'The same image, found online' },
+    { value: summary.visualCount, label: 'Visual matches', hint: 'Visually similar images' },
+    { value: summary.relatedCount, label: 'Related content', hint: 'Related results from the search' },
+  ]
+  return (
+    <section className="detail-section" aria-labelledby="detail-reverse-title">
+      <h3 id="detail-reverse-title">Reverse Image Search</h3>
+      {failed ? (
+        <p className="detail-section-note">
+          Online search could not be completed for this analysis, so no result
+          counts were recorded. The detection result above is unaffected.
+        </p>
+      ) : (
+        <>
+          <div className="summary-stats">
+            {stats.map((item) => (
+              <div className="summary-stats__item" key={item.label}>
+                <p className="summary-stats__number">{formatNumber(item.value)}</p>
+                <p className="summary-stats__label">{item.label}</p>
+                <p className="summary-stats__hint">{item.hint}</p>
+              </div>
+            ))}
+          </div>
+          <p className="detail-section-note">
+            Counts were recorded at analysis time; individual result links from
+            that search were not saved.
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
+const ForensicsSection: React.FC<{ result: AnalysisResult }> = ({ result }) => {
+  const summary = result.forensicsSummary
+  if (!summary) return null
+  const { metadata, ela, noise, edges, c2pa } = summary
+  return (
+    <section className="detail-section" aria-labelledby="detail-forensics-title">
+      <h3 id="detail-forensics-title">File Forensics</h3>
+
+      <h4>File information</h4>
+      {metadata.available ? (
+        <dl className="detail-kv">
+          <Row label="Format">{metadata.format ?? '—'}</Row>
+          <Row label="Dimensions">
+            {metadata.width !== null && metadata.height !== null
+              ? `${metadata.width} × ${metadata.height}`
+              : '—'}
+          </Row>
+          <Row label="Colour mode">{metadata.mode ?? '—'}</Row>
+          <Row label="File size">{formatFileSize(metadata.fileSize)}</Row>
+          <Row label="EXIF metadata present">{metadata.hasExif ? 'Yes' : 'No'}</Row>
+          <Row label="GPS metadata present">{metadata.hasGps ? 'Yes' : 'No'}</Row>
+        </dl>
+      ) : (
+        <p className="detail-section-note">
+          File metadata was not available for this analysis.
+          {metadata.fileSize !== null ? ` File size: ${formatFileSize(metadata.fileSize)}.` : ''}
+        </p>
+      )}
+
+      <details className="detail-sub">
+        <summary>Error Level Analysis (ELA)</summary>
+        {ela.available ? (
+          <dl className="detail-kv">
+            <Row label="Mean error">{formatMetric(ela.meanError)}</Row>
+            <Row label="Max error">{formatMetric(ela.maxError)}</Row>
+            <Row label="JPEG quality">{formatNumber(ela.jpegQuality)}</Row>
+            <Row label="Outlier blocks">
+              {formatOutliers(ela.outlierBlockCount, ela.totalBlockCount)}
+            </Row>
+          </dl>
+        ) : (
+          <p className="detail-section-note">ELA statistics were not available.</p>
+        )}
+      </details>
+
+      <details className="detail-sub">
+        <summary>Noise analysis</summary>
+        {noise.available ? (
+          <dl className="detail-kv">
+            <Row label="Mean block variance">{formatMetric(noise.meanBlockVariance)}</Row>
+            <Row label="Standard deviation">{formatMetric(noise.stdBlockVariance)}</Row>
+            <Row label="Outlier blocks">
+              {formatOutliers(noise.outlierBlockCount, noise.totalBlockCount)}
+            </Row>
+          </dl>
+        ) : (
+          <p className="detail-section-note">Noise statistics were not available.</p>
+        )}
+      </details>
+
+      <details className="detail-sub">
+        <summary>Edge analysis</summary>
+        {edges.available ? (
+          <dl className="detail-kv">
+            <Row label="Mean edge density">{formatMetric(edges.meanEdgeDensity)}</Row>
+            <Row label="Standard deviation">{formatMetric(edges.stdEdgeDensity)}</Row>
+            <Row label="Max edge density">{formatMetric(edges.maxEdgeDensity)}</Row>
+            <Row label="Outlier blocks">
+              {formatOutliers(edges.outlierBlockCount, edges.totalBlockCount)}
+            </Row>
+          </dl>
+        ) : (
+          <p className="detail-section-note">Edge statistics were not available.</p>
+        )}
+      </details>
+
+      <div className="detail-sub">
+        <h4>Content provenance (C2PA)</h4>
+        <p className="detail-section-note">
+          {c2pa.available === false
+            ? 'C2PA analysis was not available for this analysis.'
+            : c2pa.found
+              ? `A possible C2PA signature was detected.${c2pa.claimGenerator ? ` Generator: ${c2pa.claimGenerator}` : ''}`
+              : 'No C2PA signature was detected.'}
+        </p>
+      </div>
+    </section>
+  )
+}
+
 export const ResultDetail: React.FC = () => {
   const { id } = useParams()
+  const navigate = useNavigate()
   const { history } = useAppState()
 
   const result = history.find((r) => r.id === id)
   if (!result) return <Navigate to="/history" replace />
 
+  const hasScore = hasManipulationScore(result.verdictLabel)
+  const score = Math.max(0, Math.min(100, Math.round(result.confidence)))
+
   return (
     <AppShell>
-      <PageHeader title="Saved result" />
+      <div className="detail-back">
+        <Button variant="link" size="sm" onClick={() => navigate('/history')}>
+          <ArrowLeftIcon aria-hidden="true" />
+          Back to results
+        </Button>
+      </div>
 
-      <Card className="detail-card" padding="lg">
-        <ScoreDial value={hasManipulationScore(result.verdictLabel) ? result.confidence : null} verdict={result.verdict} />
-        <VerdictBadge verdict={result.verdict} label={result.verdictLabel} />
+      <div className="detail-layout">
+        <section
+          className={cx('result-card', 'result-hero', `result-hero--${result.verdict}`)}
+          aria-labelledby="detail-verdict-title"
+        >
+          <div className="result-hero__top">
+            <h2 className="result-label">Detection result</h2>
+            <VerdictBadge verdict={result.verdict} label={result.verdictLabel} />
+          </div>
 
-        <p className="detail-text">{result.summary}</p>
+          <div className="result-hero__verdict">
+            <p id="detail-verdict-title" className="result-verdict">
+              {result.verdictLabel}
+            </p>
+            {hasScore && (
+              <div className="result-score" role="img" aria-label={`Manipulation score: ${score} out of 100`}>
+                <span className="result-score__number" aria-hidden="true">
+                  {score}
+                  <small>/100</small>
+                </span>
+                <span className="result-score__label" aria-hidden="true">
+                  Manipulation score
+                </span>
+              </div>
+            )}
+          </div>
 
-        <p className="detail-meta">
-          {result.fileName} · {result.timestamp}
-        </p>
-      </Card>
+          {hasScore && (
+            <div className="result-scale" aria-hidden="true">
+              <div className="result-scale__bar">
+                <span className="result-scale__fill" style={{ width: `${score}%` }} />
+                <span className="result-scale__marker" style={{ left: `${score}%` }} />
+              </div>
+              <div className="result-scale__ends">
+                <span>Looks authentic</span>
+                <span>Looks manipulated</span>
+              </div>
+            </div>
+          )}
+
+          <div className="result-hero__found">
+            <h3 className="result-label">What we found</h3>
+            <p className="result-found">{result.summary}</p>
+            <p className="detail-meta">
+              {result.fileName} · {result.timestamp}
+            </p>
+          </div>
+        </section>
+
+        <ReverseSearchSection result={result} />
+        <ForensicsSection result={result} />
+      </div>
     </AppShell>
   )
 }

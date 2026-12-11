@@ -7,7 +7,7 @@
         "dev": "vite",
         "build": "tsc && vite build",
         "preview": "vite preview",
-        "test": "node --experimental-strip-types --test src/pages/adminUsage.test.mjs"
+        "test": "node --experimental-strip-types --test src/pages/adminUsage.test.mjs src/state/historySummaries.test.mjs"
     },
     "dependencies": {
         "firebase": "^12.19.0",

@@ -6,10 +6,10 @@ import { hasManipulationScore, isFlaggedAsManipulated, useAppState, type SortOrd
 import { Alert, Button, Card, EmptyState, IconButton, PageHeader, Select, TextField, Toast, TrashIcon, VerdictBadge } from '../components/ui'
 
 const SORT_OPTIONS = [
-  { value: 'newest', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
-  { value: 'manipulated', label: 'Result: manipulated first' },
-  { value: 'authentic', label: 'Result: authentic first' },
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'score-desc', label: 'Highest manipulation score first' },
+  { value: 'score-asc', label: 'Lowest manipulation score first' },
 ]
 const HISTORY_PAGE_SIZE = 10
 
