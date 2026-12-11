@@ -687,6 +687,7 @@
 .result-image .result-thumb { margin: auto; }
 .result-image .result-thumb + .result-actions { margin-top: 0; }
 .result-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin-top: auto; padding: var(--space-5) 20px 20px; }
+.result-actions .result-save-name { flex: 1 1 100%; }
 
 /* Verdict hero: tinted toward the verdict colour, like the result chips */
 .result-hero {
