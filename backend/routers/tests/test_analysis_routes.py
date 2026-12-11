@@ -33,6 +33,10 @@ class _FakeQuery:
     def __init__(self, docs: list[_FakeDocument]):
         self._docs = docs
 
+    def where(self, field: str, op: str, value):
+        assert op == "=="
+        return _FakeQuery([doc for doc in self._docs if doc.to_dict().get(field) == value])
+
     def stream(self):
         return iter(self._docs)
 
@@ -483,6 +487,26 @@ def test_rename_history_item_applies_custom_name_and_dedupes():
     # Keeping an entry's own name does not suffix it.
     assert same.json()["fileName"] == "My result"
     assert sorted(item["fileName"] for item in history) == ["My result", "My result (1)"]
+
+
+def test_deleted_history_ids_lists_only_the_users_deleted_results():
+    user = "user-sync"
+    _seed_named_result("S1", user, "kept.png")
+    _seed_named_result("S2", user, "gone.png")
+    _seed_named_result("S3", "user-sync-other", "theirs.png", historyDeleted=True)
+    app.dependency_overrides.clear()
+    assert client.get("/api/analysis/history/deleted").status_code == 401
+
+    app.dependency_overrides[get_current_user] = lambda: {"uid": user, "claims": {}}
+    try:
+        before = client.get("/api/analysis/history/deleted")
+        client.delete("/api/analysis/history/R_S2")
+        after = client.get("/api/analysis/history/deleted")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert before.json() == {"ids": []}
+    assert after.json() == {"ids": ["R_S2"]}
 
 
 def test_rename_history_item_rejects_bad_names_and_foreign_results():
