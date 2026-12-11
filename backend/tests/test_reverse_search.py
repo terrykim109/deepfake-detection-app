@@ -100,3 +100,73 @@ def test_empty_result_keeps_related_count(monkeypatch):
     assert result["total_count"] == 0
     assert result["related_count"] == 2
     assert result["results"] == []
+
+
+def test_missing_api_key_returns_generic_user_error(monkeypatch, capsys):
+    monkeypatch.setattr(reverse_search, "SCRAPPA_API_KEY", "")
+    result = asyncio.run(reverse_search.reverse_image_search("https://example.com/img.jpg"))
+    assert result["status"] == "error"
+    assert result["error"] == reverse_search.USER_ERROR_UNAVAILABLE
+    assert "SCRAPPA_API_KEY" not in result["error"]
+    assert "not configured" in capsys.readouterr().out
+
+
+def test_non_https_url_returns_generic_user_error(monkeypatch):
+    monkeypatch.setattr(reverse_search, "SCRAPPA_API_KEY", "test-key")
+    result = asyncio.run(reverse_search.reverse_image_search("http://localhost/img.jpg"))
+    assert result["status"] == "error"
+    assert result["error"] == reverse_search.USER_ERROR_UNAVAILABLE
+
+
+def test_provider_http_error_is_logged_not_shown_to_user(monkeypatch, capsys):
+    class _ErrResponse:
+        status_code = 402
+        text = "insufficient credits"
+
+        def json(self):
+            return {"error": "insufficient credits"}
+
+    class _ErrClient:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, *a, **k):
+            return _ErrResponse()
+
+    monkeypatch.setattr(reverse_search, "SCRAPPA_API_KEY", "test-key")
+    monkeypatch.setattr(reverse_search.httpx, "AsyncClient", _ErrClient)
+    result = asyncio.run(reverse_search.reverse_image_search("https://example.com/img.jpg"))
+    assert result["status"] == "error"
+    assert result["error"] == reverse_search.USER_ERROR_UNAVAILABLE
+    assert "402" not in result["error"] and "credits" not in result["error"]
+    assert "402" in capsys.readouterr().out  # detail preserved server-side
+
+
+def test_timeout_returns_generic_unavailable_message(monkeypatch):
+    import httpx
+
+    class _SlowClient:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, *a, **k):
+            raise httpx.TimeoutException("timed out")
+
+    monkeypatch.setattr(reverse_search, "SCRAPPA_API_KEY", "test-key")
+    monkeypatch.setattr(reverse_search.httpx, "AsyncClient", _SlowClient)
+    result = asyncio.run(reverse_search.reverse_image_search("https://example.com/img.jpg"))
+    assert result["status"] == "error"
+    assert result["error"] == reverse_search.USER_ERROR_UNAVAILABLE
+    assert result["results"] == []

@@ -14,6 +14,11 @@ ONLINE_SEARCH_DISCLAIMER = (
     "They do not establish whether an image is authentic, original, or free of manipulation."
 )
 
+# User-facing failure message. Technical/provider detail is logged
+# server-side only (see [reverse_search] diagnostics), never sent to the
+# browser — mirroring the detector's user_message vs diagnostic split.
+USER_ERROR_UNAVAILABLE = "Online image search unavailable right now."
+
 # Combined exact+visual results retained for display (exact matches take
 # priority). Counts below are computed before this cap so they reflect what
 # the provider returned, not just what was retained.
@@ -93,17 +98,13 @@ async def reverse_image_search(image_url: str) -> dict[str, Any]:
     """
     key = (SCRAPPA_API_KEY or "").strip()
     if not key:
-        return _empty_payload(
-            status="error",
-            error="Online search is not configured (missing SCRAPPA_API_KEY).",
-        )
+        print("[reverse_search] unavailable: SCRAPPA_API_KEY is not configured")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
 
     url = (image_url or "").strip()
     if not url.startswith("https://"):
-        return _empty_payload(
-            status="error",
-            error="Online search needs a public HTTPS image URL (localhost cannot be used).",
-        )
+        print("[reverse_search] unavailable: image URL is not public HTTPS")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
 
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(50.0, connect=10.0)) as client:
@@ -113,15 +114,11 @@ async def reverse_image_search(image_url: str) -> dict[str, Any]:
                 headers={"X-API-KEY": key, "Accept": "application/json"},
             )
     except httpx.TimeoutException:
-        return _empty_payload(
-            status="error",
-            error="Online search timed out. Deepfake detection results are unaffected.",
-        )
+        print("[reverse_search] failed: request timed out")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
     except Exception as exc:
-        return _empty_payload(
-            status="error",
-            error=f"Online search failed: {type(exc).__name__}. Deepfake detection results are unaffected.",
-        )
+        print(f"[reverse_search] failed: {type(exc).__name__}")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
 
     if response.status_code != 200:
         detail = ""
@@ -130,18 +127,18 @@ async def reverse_image_search(image_url: str) -> dict[str, Any]:
             detail = str(body.get("error") or body.get("error_code") or "")
         except Exception:
             detail = (response.text or "")[:160]
-        msg = f"Online search unavailable (HTTP {response.status_code})"
-        if detail:
-            msg = f"{msg}: {detail}"
-        return _empty_payload(status="error", error=msg)
+        print(f"[reverse_search] failed: HTTP {response.status_code} {detail}")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
 
     try:
         data = response.json()
-    except Exception:
-        return _empty_payload(status="error", error="Online search returned an invalid response.")
+    except Exception as exc:
+        print(f"[reverse_search] failed: invalid JSON response ({type(exc).__name__})")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
 
     if not isinstance(data, dict):
-        return _empty_payload(status="error", error="Online search returned an unexpected response.")
+        print("[reverse_search] failed: unexpected response shape")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
 
     exact_raw = data.get("exact_matches") or []
     visual_raw = data.get("visual_matches") or []

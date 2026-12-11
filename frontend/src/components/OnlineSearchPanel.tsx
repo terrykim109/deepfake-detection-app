@@ -70,7 +70,7 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
         <p className="online-search__state">Online search was not returned for this analysis.</p>
       ) : data.status === 'error' ? (
         <p className="online-search__state online-search__state--error" role="status">
-          Online search unavailable
+          {data.error || 'Online image search unavailable right now.'}
         </p>
       ) : data.status === 'empty' || results.length === 0 ? (
         <p className="online-search__state" role="status">

@@ -244,8 +244,9 @@ async def run_analysis(
             )
             return await reverse_image_search(lens_url)
         except Exception as exc:
-            from reverse_search import ONLINE_SEARCH_DISCLAIMER
+            from reverse_search import ONLINE_SEARCH_DISCLAIMER, USER_ERROR_UNAVAILABLE
 
+            print(f"[analysis] online search prepare failed: {type(exc).__name__}")
             return {
                 "status": "error",
                 "total_count": 0,
@@ -253,7 +254,7 @@ async def run_analysis(
                 "visual_count": 0,
                 "related_count": 0,
                 "results": [],
-                "error": f"Online search could not prepare the image URL: {exc}",
+                "error": USER_ERROR_UNAVAILABLE,
                 "disclaimer": ONLINE_SEARCH_DISCLAIMER,
             }
         finally:
