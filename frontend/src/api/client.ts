@@ -393,6 +393,8 @@ export const adminApi = {
   analysisDetail: (requestId: string) =>
     get<AdminAnalysisDetail>(`/api/admin/analyses/${encodeURIComponent(requestId)}`),
   users: () => get<AdminUsersResponse>('/api/admin/users'),
+  setUserAdmin: (userId: string, admin: boolean) =>
+    put<AdminUser>(`/api/admin/users/${encodeURIComponent(userId)}/admin`, { admin }),
 }
 
 export const contentApi = {

@@ -9,7 +9,8 @@ import {
 } from '../api/client'
 import { Alert, Button, Card, EmptyState, PageHeader, Select, Spinner } from '../components/ui'
 import { Modal } from '../components/Modal'
-import { getUsageBucketForPeriod, paginateItems } from './adminUsage'
+import { getUsageBucketForPeriod, paginateItems, sortAdminUsers, type AdminUserSortKey } from './adminUsage'
+import { useAppState } from '../state/AppState'
 
 /** Entries per page in the admin tables (matches the user History page). */
 const ADMIN_PAGE_SIZE = 10
@@ -23,7 +24,7 @@ type AnalysisFilter = 'all' | 'successful' | 'failed'
 type UserFilter = 'all' | 'verified' | 'unverified'
 type SortDirection = 'asc' | 'desc'
 type AnalysisSortKey = 'analysis' | 'user' | 'status' | 'completed' | 'confidence'
-type UserSortKey = 'email' | 'createdAt' | 'lastLogin' | 'verification' | 'role' | 'status'
+type UserSortKey = AdminUserSortKey
 type SortState<Key extends string> = { key: Key; direction: SortDirection }
 
 function toggleSort<Key extends string>(current: SortState<Key>, key: Key): SortState<Key> {
@@ -254,6 +255,9 @@ export const Admin: React.FC = () => {
   })
   const [usageError, setUsageError] = useState('')
   const [usersError, setUsersError] = useState('')
+  const [roleError, setRoleError] = useState('')
+  const [roleUpdatingId, setRoleUpdatingId] = useState<string | null>(null)
+  const { user: currentUser } = useAppState()
   const [analysesError, setAnalysesError] = useState('')
   const [loadingUsage, setLoadingUsage] = useState(true)
   const [loadingUsers, setLoadingUsers] = useState(true)
@@ -385,19 +389,24 @@ export const Admin: React.FC = () => {
     if (comparison === 0) comparison = compareText(left.requestId, right.requestId)
     return analysisSort.direction === 'asc' ? comparison : -comparison
   })
-  const sortedUsers = [...visibleUsers].sort((left, right) => {
-    let comparison = 0
-    if (userSort.key === 'email') comparison = compareText(left.email, right.email)
-    if (userSort.key === 'createdAt') comparison = compareDate(left.createdAt, right.createdAt)
-    if (userSort.key === 'lastLogin') comparison = compareDate(left.lastLogin, right.lastLogin)
-    if (userSort.key === 'verification') comparison = Number(left.isVerified) - Number(right.isVerified)
-    if (userSort.key === 'role') comparison = compareText(left.role, right.role)
-    if (userSort.key === 'status') comparison = compareText(left.status, right.status)
-    if (comparison === 0) comparison = compareText(left.userId, right.userId)
-    return userSort.direction === 'asc' ? comparison : -comparison
-  })
+  const sortedUsers = sortAdminUsers(visibleUsers, userSort)
   const pagedAnalyses = paginateItems(sortedAnalyses, analysisPage, ADMIN_PAGE_SIZE)
   const pagedUsers = paginateItems(sortedUsers, usersPage, ADMIN_PAGE_SIZE)
+
+  const setUserAdmin = async (userId: string, admin: boolean) => {
+    setRoleUpdatingId(userId)
+    setRoleError('')
+    const response = await adminApi.setUserAdmin(userId, admin)
+    setRoleUpdatingId(null)
+    if (response.error || !response.data) {
+      setRoleError(response.error || 'Could not update this user\'s role.')
+      return
+    }
+    const updated = response.data
+    setUsers((prev) =>
+      prev ? { ...prev, users: prev.users.map((u) => (u.userId === userId ? updated : u)) } : prev,
+    )
+  }
 
   return (
     <>
@@ -513,6 +522,7 @@ export const Admin: React.FC = () => {
         <section className="admin-section" aria-labelledby="admin-users-title">
           <h2 id="admin-users-title" className="admin-section__title">User &amp; Access Overview</h2>
           {usersError ? <Alert tone="error">{usersError}</Alert> : null}
+          {roleError ? <Alert tone="error">{roleError}</Alert> : null}
           {loadingUsers ? (
             <Card className="admin-loading" padding="lg"><Spinner /><p>Loading user access information…</p></Card>
           ) : users ? (
@@ -551,6 +561,7 @@ export const Admin: React.FC = () => {
                           <th aria-sort={sortAria(userSort, 'role')}><button className="admin-sort-button" type="button" onClick={() => setUserSort((sort) => toggleSort(sort, 'role'))}>Role{sortArrow(userSort, 'role')}</button></th>
                           <th aria-sort={sortAria(userSort, 'lastLogin')}><button className="admin-sort-button" type="button" onClick={() => setUserSort((sort) => toggleSort(sort, 'lastLogin'))}>Last login{sortArrow(userSort, 'lastLogin')}</button></th>
                           <th aria-sort={sortAria(userSort, 'status')}><button className="admin-sort-button" type="button" onClick={() => setUserSort((sort) => toggleSort(sort, 'status'))}>Status{sortArrow(userSort, 'status')}</button></th>
+                          <th aria-sort={sortAria(userSort, 'role')}><button className="admin-sort-button" type="button" onClick={() => setUserSort((sort) => toggleSort(sort, 'role'))}>Admin access{sortArrow(userSort, 'role')}</button></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -562,6 +573,28 @@ export const Admin: React.FC = () => {
                             <td><span className={account.role === 'admin' ? 'admin-role admin-role--admin' : 'admin-role'}>{account.role}</span></td>
                             <td>{formatDate(account.lastLogin)}</td>
                             <td>{account.status === 'active' ? 'Active' : 'Disabled'}</td>
+                            <td>
+                              {account.role === 'admin' ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={roleUpdatingId !== null || account.userId === currentUser?.user_id}
+                                  title={account.userId === currentUser?.user_id ? 'You cannot remove your own admin access' : undefined}
+                                  onClick={() => void setUserAdmin(account.userId, false)}
+                                >
+                                  {roleUpdatingId === account.userId ? 'Updating…' : 'Remove admin'}
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={roleUpdatingId !== null}
+                                  onClick={() => void setUserAdmin(account.userId, true)}
+                                >
+                                  {roleUpdatingId === account.userId ? 'Updating…' : 'Make admin'}
+                                </Button>
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -577,6 +610,9 @@ export const Admin: React.FC = () => {
                       onPageChange={setUsersPage}
                     />
                   )}
+                  <p className="admin-role-note">
+                    Role changes take effect when the user next refreshes their sign-in.
+                  </p>
                 </Card>
               )}
             </>

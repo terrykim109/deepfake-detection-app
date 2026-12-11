@@ -183,3 +183,105 @@ def test_admin_analysis_detail_returns_404_for_unknown_id():
     finally:
         app.dependency_overrides.clear()
     assert response.status_code == 404
+
+
+class _FakeAccount:
+    def __init__(self, uid, email, claims=None):
+        self.uid = uid
+        self.email = email
+        self.display_name = None
+        self.email_verified = True
+        self.custom_claims = dict(claims or {})
+        self.user_metadata = None
+        self.disabled = False
+
+
+def _stub_auth(monkeypatch, accounts):
+    import scripts.set_admin_claim as claim_module
+
+    def get_user(uid):
+        if uid not in accounts:
+            raise admin_module.auth.UserNotFoundError("missing")
+        return accounts[uid]
+
+    class _Page:
+        def __init__(self, users):
+            self.users = users
+
+        def get_next_page(self):
+            return None
+
+    def set_claims(uid, claims):
+        accounts[uid].custom_claims = dict(claims or {})
+
+    monkeypatch.setattr(claim_module.auth, "get_user", get_user)
+    monkeypatch.setattr(admin_module.auth, "get_user", get_user)
+    monkeypatch.setattr(claim_module.auth, "list_users", lambda: _Page(list(accounts.values())))
+    monkeypatch.setattr(claim_module.auth, "set_custom_user_claims", set_claims)
+
+
+def _as_admin(uid="admin-1"):
+    app.dependency_overrides[require_admin] = lambda: {"uid": uid, "claims": {"admin": True}}
+
+
+def test_set_user_admin_grants_and_revokes(monkeypatch):
+    target = _FakeAccount("user-2", "two@example.com", {"team": "ops"})
+    accounts = {"admin-1": _FakeAccount("admin-1", "a@example.com", {"admin": True}), "user-2": target}
+    _stub_auth(monkeypatch, accounts)
+    _as_admin()
+    try:
+        granted = client.put("/api/admin/users/user-2/admin", json={"admin": True})
+        revoked = client.put("/api/admin/users/user-2/admin", json={"admin": False})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert granted.status_code == 200
+    assert granted.json()["role"] == "admin"
+    assert granted.json()["email"] == "two@example.com"
+    assert revoked.status_code == 200
+    assert revoked.json()["role"] == "user"
+    assert target.custom_claims == {"team": "ops"}
+
+
+def test_set_user_admin_unknown_user_404(monkeypatch):
+    _stub_auth(monkeypatch, {"admin-1": _FakeAccount("admin-1", "a@example.com", {"admin": True})})
+    _as_admin()
+    try:
+        response = client.put("/api/admin/users/missing/admin", json={"admin": True})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 404
+
+
+def test_set_user_admin_cannot_demote_self(monkeypatch):
+    _stub_auth(monkeypatch, {"admin-1": _FakeAccount("admin-1", "a@example.com", {"admin": True})})
+    _as_admin("admin-1")
+    try:
+        response = client.put("/api/admin/users/admin-1/admin", json={"admin": False})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 400
+    assert "own admin" in response.json()["detail"]
+
+
+def test_set_user_admin_requires_admin(monkeypatch):
+    _stub_auth(monkeypatch, {"user-2": _FakeAccount("user-2", "two@example.com")})
+    app.dependency_overrides[get_current_user] = lambda: {"uid": "regular", "claims": {}}
+    try:
+        response = client.put("/api/admin/users/user-2/admin", json={"admin": True})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 403
+
+
+def test_set_user_admin_enforces_five_admin_cap(monkeypatch):
+    accounts = {f"admin-{i}": _FakeAccount(f"admin-{i}", f"{i}@example.com", {"admin": True}) for i in range(1, 6)}
+    accounts["user-9"] = _FakeAccount("user-9", "nine@example.com")
+    _stub_auth(monkeypatch, accounts)
+    _as_admin("admin-1")
+    try:
+        response = client.put("/api/admin/users/user-9/admin", json={"admin": True})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 400
+    assert "limit" in response.json()["detail"]
