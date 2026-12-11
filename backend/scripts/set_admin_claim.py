@@ -1,7 +1,9 @@
 """Grant or revoke the application admin claim on existing Firebase Auth users.
 
 Run this script from the backend directory with trusted service-account
-credentials. It is intentionally not exposed through the HTTP API.
+credentials. The grant/revoke helpers are also used by the admin-only
+HTTP endpoint (``PUT /api/admin/users/{user_id}/admin``); the CLI itself
+is intentionally not exposed as a public API.
 """
 
 from __future__ import annotations
@@ -48,10 +50,26 @@ def _load_users(emails: Iterable[str]) -> list:
     return selected_users
 
 
-def grant_admin_claims(emails: Iterable[str]) -> list[str]:
-    """Grant ``admin: true`` while preserving all other custom claims."""
-    selected_users = _load_users(emails)
-    selected_uids = {user.uid for user in selected_users}
+def _apply_admin_claim(user, make_admin: bool) -> bool:
+    """Set or remove the admin claim on one loaded user, preserving other claims.
+
+    Returns True if the claim actually changed.
+    """
+    claims = dict(user.custom_claims or {})
+    if make_admin:
+        if claims.get("admin") is True:
+            return False
+        claims["admin"] = True
+        auth.set_custom_user_claims(user.uid, claims)
+        return True
+    if "admin" not in claims:
+        return False
+    claims.pop("admin", None)
+    auth.set_custom_user_claims(user.uid, claims or None)
+    return True
+
+
+def _ensure_admin_capacity(selected_uids: set[str]) -> None:
     total_admins = _existing_admin_uids() | selected_uids
     if len(total_admins) > MAX_APPLICATION_ADMINS:
         raise ValueError(
@@ -59,10 +77,13 @@ def grant_admin_claims(emails: Iterable[str]) -> list[str]:
             f"{MAX_APPLICATION_ADMINS} application administrators."
         )
 
+
+def grant_admin_claims(emails: Iterable[str]) -> list[str]:
+    """Grant ``admin: true`` while preserving all other custom claims."""
+    selected_users = _load_users(emails)
+    _ensure_admin_capacity({user.uid for user in selected_users})
     for user in selected_users:
-        claims = dict(user.custom_claims or {})
-        claims["admin"] = True
-        auth.set_custom_user_claims(user.uid, claims)
+        _apply_admin_claim(user, True)
     return [user.uid for user in selected_users]
 
 
@@ -71,12 +92,34 @@ def revoke_admin_claims(emails: Iterable[str]) -> list[str]:
     selected_users = _load_users(emails)
     revoked: list[str] = []
     for user in selected_users:
-        claims = dict(user.custom_claims or {})
-        if "admin" not in claims:
-            continue
-        claims.pop("admin", None)
-        auth.set_custom_user_claims(user.uid, claims or None)
-        revoked.append(user.uid)
+        if _apply_admin_claim(user, False):
+            revoked.append(user.uid)
+    return revoked
+
+
+def _load_user_by_uid(uid: str):
+    try:
+        return auth.get_user(uid)
+    except auth.UserNotFoundError as exc:
+        raise ValueError(f"No Firebase Authentication account exists for {uid}.") from exc
+
+
+def grant_admin_claims_to_uids(uids: Iterable[str]) -> list[str]:
+    """UID-based variant for the admin API; same cap/preservation rules."""
+    selected_users = [_load_user_by_uid(uid) for uid in dict.fromkeys(uids)]
+    _ensure_admin_capacity({user.uid for user in selected_users})
+    for user in selected_users:
+        _apply_admin_claim(user, True)
+    return [user.uid for user in selected_users]
+
+
+def revoke_admin_claims_from_uids(uids: Iterable[str]) -> list[str]:
+    """UID-based variant for the admin API; returns uids actually revoked."""
+    revoked: list[str] = []
+    for uid in dict.fromkeys(uids):
+        user = _load_user_by_uid(uid)
+        if _apply_admin_claim(user, False):
+            revoked.append(user.uid)
     return revoked
 
 

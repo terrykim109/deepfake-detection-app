@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getUsageBucketForPeriod, paginateItems } from './adminUsage.ts'
+import { getUsageBucketForPeriod, paginateItems, sortAdminUsers } from './adminUsage.ts'
 
 const cardsFor = (usage, period) => {
   const bucket = getUsageBucketForPeriod(usage, period)
@@ -77,4 +77,48 @@ test('paginateItems clamps out-of-range pages and handles empty lists', () => {
   const exact = paginateItems(Array.from({ length: 10 }, (_, i) => i), 1)
   assert.equal(exact.pageCount, 1)
   assert.equal(exact.items.length, 10)
+})
+
+
+const userRow = (userId, role, extra = {}) => ({
+  userId,
+  email: `${userId}@example.com`,
+  displayName: null,
+  createdAt: '2026-01-01T00:00:00Z',
+  lastLogin: null,
+  isVerified: true,
+  role,
+  status: 'active',
+  ...extra,
+})
+
+test('sortAdminUsers by role (Admin access column): admins first asc, users first desc', () => {
+  const users = [
+    userRow('u2', 'user'),
+    userRow('a1', 'admin'),
+    userRow('u1', 'user'),
+    userRow('a2', 'admin'),
+  ]
+  assert.deepEqual(
+    sortAdminUsers(users, { key: 'role', direction: 'asc' }).map((u) => u.userId),
+    ['a1', 'a2', 'u1', 'u2'],
+  )
+  assert.deepEqual(
+    sortAdminUsers(users, { key: 'role', direction: 'desc' }).map((u) => u.userId),
+    ['u2', 'u1', 'a2', 'a1'],
+  )
+  // Input order preserved (no mutation)
+  assert.deepEqual(users.map((u) => u.userId), ['u2', 'a1', 'u1', 'a2'])
+})
+
+test('sortAdminUsers still sorts by email with userId tiebreak', () => {
+  const users = [
+    userRow('u2', 'user', { email: 'same@example.com' }),
+    userRow('u1', 'user', { email: 'same@example.com' }),
+    userRow('u3', 'user', { email: 'aaa@example.com' }),
+  ]
+  assert.deepEqual(
+    sortAdminUsers(users, { key: 'email', direction: 'asc' }).map((u) => u.userId),
+    ['u3', 'u1', 'u2'],
+  )
 })

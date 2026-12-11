@@ -165,3 +165,11 @@ class SiteContentDraftBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     content: dict[str, Any]
+
+
+class AdminRoleUpdate(BaseModel):
+    """Admin API: grant (true) or revoke (false) the admin claim for a user."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    admin: bool

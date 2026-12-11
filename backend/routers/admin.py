@@ -18,7 +18,11 @@ from content_store import (
     validate_page_id,
 )
 from helpers import log_event
-from schemas import SiteContentDraftBody
+from schemas import AdminRoleUpdate, SiteContentDraftBody
+from scripts.set_admin_claim import (
+    grant_admin_claims_to_uids,
+    revoke_admin_claims_from_uids,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -117,6 +121,20 @@ async def admin_analysis_detail(
     )
 
 
+def _user_payload(account: Any, profile: dict[str, Any]) -> dict[str, Any]:
+    claims = account.custom_claims or {}
+    return {
+        "userId": account.uid,
+        "email": account.email or profile.get("email") or "",
+        "displayName": account.display_name or profile.get("display_name"),
+        "createdAt": _creation_time(account),
+        "lastLogin": _last_login_time(account),
+        "isVerified": bool(account.email_verified),
+        "role": "admin" if claims.get("admin") is True else "user",
+        "status": "disabled" if getattr(account, "disabled", False) else "active",
+    }
+
+
 @router.get("/users")
 async def admin_users(user: dict = Depends(require_admin)):
     del user
@@ -128,22 +146,7 @@ async def admin_users(user: dict = Depends(require_admin)):
     page = auth.list_users()
     while page:
         for account in page.users:
-            profile = profiles.get(account.uid, {})
-            created_at = _creation_time(account)
-            last_login = _last_login_time(account)
-            claims = account.custom_claims or {}
-            users.append(
-                {
-                    "userId": account.uid,
-                    "email": account.email or profile.get("email") or "",
-                    "displayName": account.display_name or profile.get("display_name"),
-                    "createdAt": created_at,
-                    "lastLogin": last_login,
-                    "isVerified": bool(account.email_verified),
-                    "role": "admin" if claims.get("admin") is True else "user",
-                    "status": "disabled" if getattr(account, "disabled", False) else "active",
-                }
-            )
+            users.append(_user_payload(account, profiles.get(account.uid, {})))
         page = page.get_next_page()
 
     users.sort(key=lambda item: (item["createdAt"] or "", item["userId"]))
@@ -154,6 +157,53 @@ async def admin_users(user: dict = Depends(require_admin)):
         "unverifiedUsers": len(users) - verified,
         "users": users,
     }
+
+
+@router.put("/users/{user_id}/admin")
+async def admin_set_user_admin(
+    user_id: str,
+    body: AdminRoleUpdate,
+    user: dict = Depends(require_admin),
+):
+    """Grant or revoke the admin claim for one user (in-app equivalent of
+    scripts/set_admin_claim.py). Preserves other claims and enforces the
+    five-admin cap; admins cannot demote themselves."""
+    if not body.admin and user_id == user.get("uid"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot remove your own admin access.",
+        )
+    try:
+        if body.admin:
+            grant_admin_claims_to_uids([user_id])
+        else:
+            revoke_admin_claims_from_uids([user_id])
+    except ValueError as exc:
+        message = str(exc)
+        code = (
+            status.HTTP_404_NOT_FOUND
+            if message.startswith("No Firebase Authentication account exists")
+            else status.HTTP_400_BAD_REQUEST
+        )
+        raise HTTPException(status_code=code, detail=message) from exc
+
+    try:
+        account = auth.get_user(user_id)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        ) from exc
+    snap = db.collection("users").document(user_id).get()
+    profile = snap.to_dict() or {} if snap.exists else {}
+    payload = _user_payload(account, profile)
+    log_event(
+        "admin_role_updated",
+        f"{'Granted' if body.admin else 'Revoked'} administrator privileges",
+        user_id=user.get("uid"),
+        meta={"targetUserId": user_id, "admin": body.admin},
+    )
+    return payload
 
 
 def _creation_time(account: Any) -> str | None:

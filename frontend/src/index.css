@@ -1798,6 +1798,11 @@
   background: color-mix(in srgb, var(--primary) 18%, transparent);
   color: var(--primary);
 }
+.admin-role-note {
+  margin-top: var(--space-3);
+  font-size: var(--fs-xs);
+  color: var(--secondary-text);
+}
 
 @media (max-width: 767px) {
   .admin-sections { gap: var(--space-4); }
