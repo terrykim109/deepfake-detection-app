@@ -3,6 +3,7 @@ import os
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from analysis_limits import (
     check_can_start,
@@ -12,11 +13,14 @@ from analysis_limits import (
 )
 from auth_dependency import get_current_user
 from analysis_tracking import (
+    HISTORY_NAME_MAX_LENGTH,
+    assign_history_name,
     complete_analysis_request,
     create_analysis_request,
     get_user_analysis_history,
     get_user_analysis_records,
     hide_user_analysis_from_history,
+    rename_user_analysis,
     summarize_user_analyses,
 )
 from config import PUBLIC_BASE_URL
@@ -82,6 +86,49 @@ async def analysis_history(user: dict = Depends(get_current_user)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not load your history right now. Please try again.",
         ) from exc
+
+
+class HistoryRename(BaseModel):
+    name: str
+
+
+@router.patch("/analysis/history/{analysis_id}")
+async def rename_analysis_history_item(
+    analysis_id: str,
+    body: HistoryRename,
+    user: dict = Depends(get_current_user),
+):
+    """Save an owned result under a custom name, suffixed "(n)" if already used."""
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter a name for this result.",
+        )
+    if len(name) > HISTORY_NAME_MAX_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Names can be at most {HISTORY_NAME_MAX_LENGTH} characters.",
+        )
+    if any(not ch.isprintable() for ch in name):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Names can't contain line breaks or control characters.",
+        )
+
+    try:
+        final_name = rename_user_analysis(user["uid"], analysis_id, name)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not save this name right now. Please try again.",
+        ) from exc
+    if final_name is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This result is not in your history.",
+        )
+    return {"id": analysis_id, "fileName": final_name}
 
 
 @router.delete("/analysis/history/{analysis_id}")
@@ -333,6 +380,14 @@ async def run_analysis(
     detection_error = None
     if detection_ok:
         detection = detection_out["detection"]
+        original_name = filename or "upload"
+        try:
+            history_name = assign_history_name(
+                uid, original_name, exclude_request_id=request_id
+            )
+        except Exception:
+            # Naming must never cost the user a finished analysis.
+            history_name = original_name[:HISTORY_NAME_MAX_LENGTH]
         complete_analysis_request(
             request_id,
             status="success",
@@ -341,7 +396,8 @@ async def run_analysis(
             reverse_search_status=online_search.get("status"),
             forensics_status="ok" if forensics_ok else "failed",
             result_id=result_id,
-            file_name=filename or "upload",
+            file_name=history_name,
+            original_file_name=original_name,
             verdict=detection.verdict,
             verdict_label=detection.verdict_label,
             summary=detection.summary,
@@ -352,7 +408,8 @@ async def run_analysis(
             "verdict_label": detection.verdict_label,
             "confidence": detection.confidence,
             "summary": detection.summary,
-            "file_name": filename or "upload",
+            "file_name": history_name,
+            "original_file_name": original_name,
             "created_at": now_iso(),
             "provider": detection.provider,
             "findings": getattr(detection, "findings", None) or [],

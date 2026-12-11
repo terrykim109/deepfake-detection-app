@@ -9,6 +9,7 @@ analysis_requests_ref = db.collection("analysis_requests")
 
 _COMPLETED_STATUSES = {"success", "completed"}
 _VALID_VERDICTS = {"real", "warn", "fake"}
+HISTORY_NAME_MAX_LENGTH = 150
 
 
 def create_analysis_request(user_id: str) -> str:
@@ -39,6 +40,7 @@ def complete_analysis_request(
     diagnostic_error: str | None = None,
     result_id: str | None = None,
     file_name: str | None = None,
+    original_file_name: str | None = None,
     verdict: str | None = None,
     verdict_label: str | None = None,
     summary: str | None = None,
@@ -70,7 +72,9 @@ def complete_analysis_request(
     if result_id:
         payload["resultId"] = result_id[:100]
     if file_name:
-        payload["fileName"] = file_name[:255]
+        payload["fileName"] = file_name[:HISTORY_NAME_MAX_LENGTH]
+    if original_file_name:
+        payload["originalFileName"] = original_file_name[:HISTORY_NAME_MAX_LENGTH]
     if verdict:
         normalized_verdict = str(verdict).strip().lower()
         if normalized_verdict in _VALID_VERDICTS:
@@ -170,6 +174,79 @@ def get_user_analysis_history(user_id: str) -> list[dict[str, Any]]:
         if not record.get("historyDeleted")
     ]
     return summarize_user_analyses(records, recent_limit=len(records))["recentAnalyses"]
+
+
+def _is_visible_in_history(record: dict[str, Any]) -> bool:
+    status = str(record.get("status") or "").strip().lower()
+    return status in _COMPLETED_STATUSES and not record.get("historyDeleted")
+
+
+# Duplicate filenames are allowed, but (#) added to the end of the filename to make it unique
+# Each iteration of the same filename will have the number incremented by 1
+# Is case-sensitive (photo.jpg vs Photo.jpg are different) 
+def unique_history_name(desired: str, taken_names: Iterable[str]) -> str:
+    """
+    Return ``desired``, or ``desired (n)`` with the smallest n >= 1 that is not
+    already taken. Matching is case-sensitive, so ``Photo.JPG`` and
+    ``photo.jpg`` are different names. The result never exceeds HISTORY_NAME_MAX_LENGTH: the base is shortened to fit the suffix.
+    """
+    taken = {str(name).strip() for name in taken_names if name}
+    base = desired.strip()[:HISTORY_NAME_MAX_LENGTH].rstrip()
+    if base not in taken:
+        return base
+    n = 1
+    while True:
+        suffix = f" ({n})"
+        candidate = base[: HISTORY_NAME_MAX_LENGTH - len(suffix)].rstrip() + suffix
+        if candidate not in taken:
+            return candidate
+        n += 1
+
+
+def assign_history_name(
+    user_id: str,
+    desired: str,
+    *,
+    exclude_request_id: str | None = None,
+) -> str:
+    """Pick a name for ``desired`` that is unique in the user's visible history."""
+    taken = (
+        record.get("fileName")
+        for record in get_user_analysis_records(user_id)
+        if _is_visible_in_history(record)
+        and record.get("requestId") != exclude_request_id
+    )
+    return unique_history_name(desired, taken)
+
+
+def rename_user_analysis(user_id: str, analysis_id: str, name: str) -> str | None:
+    """
+    Rename an owned, visible history entry. A name another entry already uses
+    gets the same "(n)" suffix as a duplicate upload. Returns the name actually
+    stored, or None when the user has no such entry.
+    """
+    records = get_user_analysis_records(user_id)
+    target = next(
+        (
+            record
+            for record in records
+            if _is_visible_in_history(record)
+            and analysis_id in {record.get("resultId"), record.get("requestId")}
+        ),
+        None,
+    )
+    if target is None:
+        return None
+
+    request_id = str(target["requestId"])
+    taken = (
+        record.get("fileName")
+        for record in records
+        if _is_visible_in_history(record) and record.get("requestId") != request_id
+    )
+    final_name = unique_history_name(name, taken)
+    analysis_requests_ref.document(request_id).set({"fileName": final_name}, merge=True)
+    return final_name
 
 
 def hide_user_analysis_from_history(user_id: str, analysis_id: str) -> None:

@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { Modal } from '../components/Modal'
@@ -6,7 +6,8 @@ import { ImageZoom } from '../components/ImageZoom'
 import { OnlineSearchPanel } from '../components/OnlineSearchPanel'
 import { ForensicsPanel } from '../components/ForensicsPanel'
 import { useAppState } from '../state/AppState'
-import { Button, CheckCircleIcon, InfoIcon } from '../components/ui'
+import { HISTORY_NAME_MAX_LENGTH } from '../state/historyNames'
+import { Button, CheckCircleIcon, InfoIcon, TextField } from '../components/ui'
 import { cx } from '../components/ui/cx'
 import '../styles/forensicsTest.css'
 
@@ -68,16 +69,44 @@ const ClampedText: React.FC<{
    A session-only local preview remains so the user can inspect/zoom. */
 export const Results: React.FC = () => {
   const navigate = useNavigate()
-  const { currentResult, previewUrl, saveResult, isSaved, clearAnalysis } = useAppState()
-  const [saved, setSaved] = useState(false)
-  const alreadySaved = currentResult ? isSaved(currentResult.id) : false
+  const { currentResult, previewUrl, renameResult, clearAnalysis } = useAppState()
+  /* Every finished analysis is already in History under its file name
+     ("(1)", "(2)"… added when taken). Saving here keeps or replaces that name. */
+  const [name, setName] = useState(currentResult?.fileName ?? '')
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState<{ requested: string; stored: string } | null>(null)
+
+  const resultId = currentResult?.id
+  useEffect(() => {
+    setName(currentResult?.fileName ?? '')
+    setNameError(null)
+    setSaved(null)
+    // Reset only when a different result arrives, not when this one is renamed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resultId])
 
   if (!currentResult) return <Navigate to="/upload" replace />
 
-  const save = () => {
+  const save = async () => {
+    const requested = name.trim()
     // History stores the result metadata only — never the original image
-    saveResult(currentResult)
-    setSaved(true)
+    if (requested === currentResult.fileName) {
+      setNameError(null)
+      setSaved({ requested, stored: requested })
+      return
+    }
+    setSaving(true)
+    setNameError(null)
+    try {
+      const stored = await renameResult(currentResult.id, requested)
+      setName(stored)
+      setSaved({ requested, stored })
+    } catch (error) {
+      setNameError(error instanceof Error ? error.message : 'Could not save this name. Please try again.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const analyzeAnother = () => {
@@ -116,14 +145,33 @@ export const Results: React.FC = () => {
             </div>
           )}
 
-          <div className="result-actions">
+          <form
+            className="result-actions"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void save()
+            }}
+          >
+            <TextField
+              className="result-save-name"
+              label="Save results as..."
+              variant="filled"
+              value={name}
+              maxLength={HISTORY_NAME_MAX_LENGTH}
+              onChange={(e) => {
+                setName(e.target.value)
+                setNameError(null)
+              }}
+              hint="If this name is already in your History, (1), (2)… is added."
+              error={nameError}
+            />
             <Button variant="ghost" size="lg" onClick={analyzeAnother}>
               Analyze another
             </Button>
-            <Button size="lg" onClick={save} disabled={alreadySaved}>
-              {alreadySaved ? 'Saved' : 'Save result'}
+            <Button type="submit" size="lg" loading={saving}>
+              Save result
             </Button>
-          </div>
+          </form>
         </section>
 
         <div className="result-main">
@@ -224,11 +272,16 @@ export const Results: React.FC = () => {
       {saved && (
         <Modal
           title="Results Saved"
-          subtitle={'Results can be viewed in the “History” Page. The original image was not saved.'}
+          subtitle={
+            (saved.stored === saved.requested
+              ? `Saved to History as “${saved.stored}”.`
+              : `“${saved.requested}” is already in your History, so this result was saved as “${saved.stored}”.`) +
+            ' The original image was not saved.'
+          }
           icon={<CheckCircleIcon />}
           tone="success"
-          onClose={() => setSaved(false)}
-          actions={<Button onClick={() => setSaved(false)}>OK</Button>}
+          onClose={() => setSaved(null)}
+          actions={<Button onClick={() => setSaved(null)}>OK</Button>}
         />
       )}
     </AppShell>
