@@ -30,6 +30,15 @@ function mapOnlineSearch(payload?: OnlineSearchPayload | null): OnlineSearchInfo
 /* History keeps only this label, so it is how a saved failed run is recognised */
 export const DETECTION_UNAVAILABLE_LABEL = 'Detection unavailable'
 
+/* Ids the browser makes up for runs the server keeps no history record of
+   (detection failed). Server result ids look like "R1A2B3C4D". */
+/* Used when renaming a result, to check if it is browser-only:
+      YES (detection failed): change the name in this browser only. It still shows
+          in History on this browser, but not on the user's other devices.
+      NO (saved on the server): ask the server to change the name. */
+export const LOCAL_RESULT_ID_PREFIX = 'r_'
+export const isLocalOnlyResultId = (id: string) => id.startsWith(LOCAL_RESULT_ID_PREFIX)
+
 /**
  * DFD-02 HTTP adapter: client validation → POST /api/analysis/run
  * (server validates again, temp-stores, runs detection + reverse search, deletes).
@@ -101,7 +110,7 @@ export function createHttpDetector(getUserId: () => string | null): Detector {
         if (!result) {
           report('completed')
           return {
-            id: `r_${Date.now()}`,
+            id: `${LOCAL_RESULT_ID_PREFIX}${Date.now()}`,
             verdict: 'warn',
             verdictLabel: DETECTION_UNAVAILABLE_LABEL,
             confidence: 0,
@@ -125,6 +134,7 @@ export function createHttpDetector(getUserId: () => string | null): Detector {
         report('completed')
         return {
           id: result.id,
+          fileName: result.file_name,
           verdict,
           verdictLabel: result.verdict_label,
           confidence: result.confidence,

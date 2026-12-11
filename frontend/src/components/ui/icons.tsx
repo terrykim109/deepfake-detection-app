@@ -78,6 +78,13 @@ export const TrashIcon: React.FC<IconProps> = (p) => (
   </svg>
 )
 
+export const PencilIcon: React.FC<IconProps> = (p) => (
+  <svg {...base} {...p}>
+    <path d="M4 20l1-5L16 4l4 4L9 19z" />
+    <path d="m13 7 4 4" />
+  </svg>
+)
+
 export const CheckIcon: React.FC<IconProps> = (p) => (
   <svg {...base} {...p}>
     <path d="m5 12 5 5L20 7" />

@@ -2,10 +2,16 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useAuth, type AuthState, type AuthActions } from './useAuth'
 import { type AnalysisResult } from '../data/mock'
 import { analysisApi, type AnalysisHistoryRecord } from '../api/client'
-import { createHttpDetector, DETECTION_UNAVAILABLE_LABEL } from '../detection/httpDetector'
+import {
+  createHttpDetector,
+  DETECTION_UNAVAILABLE_LABEL,
+  isLocalOnlyResultId,
+  LOCAL_RESULT_ID_PREFIX,
+} from '../detection/httpDetector'
 import type { AnalysisStage, Detector, Verdict } from '../detection/detector'
 import { ANALYSIS_STAGE_LABELS } from '../detection/detector'
 import { validateUploadSelection } from '../upload/validateUpload'
+import { historyNameError, uniqueHistoryName } from './historyNames'
 
 export type SortOrder = 'newest' | 'oldest' | 'manipulated' | 'authentic'
 
@@ -51,6 +57,17 @@ function persistHistory(userId: string | null | undefined, rows: AnalysisResult[
   }
 }
 
+/** Edits History rows; returns the same array when there is nothing to change. */
+type HistoryChange = (rows: AnalysisResult[]) => AnalysisResult[]
+
+/* Re-reads storage right before writing, so this tab's change is applied on top
+   of whatever other tabs saved instead of overwriting it with an older list. */
+function updateStoredHistory(userId: string | null | undefined, change: HistoryChange) {
+  const rows = loadHistory(userId)
+  const next = change(rows)
+  if (next !== rows) persistHistory(userId, next)
+}
+
 type AppStateValue = AuthState & AuthActions & {
   history: AnalysisResult[]
   historyLoading: boolean
@@ -65,8 +82,9 @@ type AppStateValue = AuthState & AuthActions & {
   analysisStage: AnalysisStage
   analysisStageLabel: string
   runAnalysis: (file: File, preview: string | null, signal?: AbortSignal) => Promise<void>
-  saveResult: (result: AnalysisResult) => void
-  isSaved: (id: string) => boolean
+  /** Rename a result already in History. Resolves to the name actually stored,
+      which gets a "(n)" suffix when another history entry already uses it. */
+  renameResult: (id: string, name: string) => Promise<string>
   clearAnalysis: () => void
 }
 
@@ -179,8 +197,18 @@ export const AppStateProvider: React.FC<{
   const analyzingRef = useRef(false)
   const previewUrlRef = useRef<string | null>(null)
 
+  /* Renames and deletes confirmed since the current history load began. The
+     server may have read its list before them, so its reply can be out of date. */
+  const editsSinceLoad = useRef({ renamed: new Map<string, string>(), deleted: new Set<string>() })
+
+  const changeHistory = useCallback((change: HistoryChange) => {
+    setHistory(change)
+    updateStoredHistory(userIdRef.current, change)
+  }, [])
+
   // Keep the browser cache available while loading the complete account history.
   useEffect(() => {
+    editsSinceLoad.current = { renamed: new Map(), deleted: new Set() }
     setHistory(loadHistory(userId))
     setFirebaseHistory([])
     setHistoryLoadError(null)
@@ -201,22 +229,41 @@ export const AppStateProvider: React.FC<{
       if (response.error) {
         setHistoryLoadError(response.error)
       } else if (response.data) {
-        setFirebaseHistory(response.data.map(fromFirebaseHistory))
+        const { renamed, deleted } = editsSinceLoad.current
+        setFirebaseHistory(
+          response.data
+            .map(fromFirebaseHistory)
+            .filter((r) => !deleted.has(r.id))
+            .map((r) => ({ ...r, fileName: renamed.get(r.id) ?? r.fileName })),
+        )
       } else {
         setHistoryLoadError('Could not load your history. Please try again.')
       }
       setHistoryLoading(false)
     })
 
+    // Drop cached copies of results deleted on another device. Only ids the
+    // server reports as deleted: a row merely missing from its history may be a
+    // failed run, or predate result ids, and exist nowhere but here.
+    analysisApi.deletedHistoryIds().then((response) => {
+      if (cancelled || !response.data?.ids?.length) return
+      const deleted = new Set(response.data.ids)
+      changeHistory((rows) =>
+        rows.some((r) => deleted.has(r.id)) ? rows.filter((r) => !deleted.has(r.id)) : rows,
+      )
+    })
+
     return () => {
       cancelled = true
     }
-  }, [userId, authState.loading])
+  }, [userId, authState.loading, changeHistory])
 
   const allHistory = useMemo(() => {
+    // Server rows go in last so they win: a result may have been renamed on
+    // another device since this browser cached it.
     const recordsById = new Map<string, AnalysisResult>()
-    firebaseHistory.forEach((row) => recordsById.set(row.id, row))
     history.forEach((row) => recordsById.set(row.id, row))
+    firebaseHistory.forEach((row) => recordsById.set(row.id, row))
     return Array.from(recordsById.values())
   }, [firebaseHistory, history])
 
@@ -241,34 +288,46 @@ export const AppStateProvider: React.FC<{
     setAnalysisStage('idle')
   }, [])
 
-  const saveResult = useCallback(
-    (result: AnalysisResult) => {
-      const safe = toHistorySafe(result)
-      setHistory((rows) => {
-        const next = rows.some((r) => r.id === safe.id) ? rows : [safe, ...rows]
-        persistHistory(userIdRef.current, next)
-        return next
-      })
-    },
-    [],
-  )
+  const allHistoryRef = useRef(allHistory)
+  allHistoryRef.current = allHistory
+
+  const renameResult = useCallback(async (id: string, name: string) => {
+    const problem = historyNameError(name)
+    if (problem) throw new Error(problem)
+
+    let finalName: string
+    if (isLocalOnlyResultId(id)) {
+      // No server record to rename: de-duplicate against this browser's history.
+      finalName = uniqueHistoryName(
+        name,
+        allHistoryRef.current.filter((r) => r.id !== id).map((r) => r.fileName),
+      )
+    } else {
+      const response = await analysisApi.renameHistoryItem(id, name.trim())
+      if (response.error || !response.data) {
+        throw new Error(response.error || 'Could not save this name. Please try again.')
+      }
+      finalName = response.data.fileName
+    }
+
+    const rename = (rows: AnalysisResult[]) =>
+      rows.map((r) => (r.id === id ? { ...r, fileName: finalName } : r))
+    editsSinceLoad.current.renamed.set(id, finalName)
+    setFirebaseHistory(rename)
+    changeHistory(rename)
+    setCurrentResult((current) => (current?.id === id ? { ...current, fileName: finalName } : current))
+    return finalName
+  }, [changeHistory])
 
   const deleteResult = useCallback(async (id: string) => {
     const response = await analysisApi.hideHistoryItem(id)
     if (response.error) throw new Error(response.error)
 
-    setFirebaseHistory((rows) => rows.filter((r) => r.id !== id))
-    setHistory((rows) => {
-      const next = rows.filter((r) => r.id !== id)
-      persistHistory(userIdRef.current, next)
-      return next
-    })
-  }, [])
-
-  const isSaved = useCallback(
-    (id: string) => allHistory.some((r) => r.id === id),
-    [allHistory],
-  )
+    const remove: HistoryChange = (rows) => rows.filter((r) => r.id !== id)
+    editsSinceLoad.current.deleted.add(id)
+    setFirebaseHistory(remove)
+    changeHistory(remove)
+  }, [changeHistory])
 
   const runAnalysis = useCallback(
     async (file: File, preview: string | null, signal?: AbortSignal) => {
@@ -305,8 +364,12 @@ export const AppStateProvider: React.FC<{
           verdictLabel: detection.verdictLabel,
           confidence: detection.confidence,
           summary: detection.summary,
-          id: detection.id || `r_${now.getTime()}`,
-          fileName: file.name,
+          id: detection.id || `${LOCAL_RESULT_ID_PREFIX}${now.getTime()}`,
+          // The server names results it keeps; a run it has no record of is
+          // named here, against this browser's history, by the same rule.
+          fileName:
+            detection.fileName ||
+            uniqueHistoryName(file.name, allHistoryRef.current.map((r) => r.fileName)),
           timestamp: formatTimestamp(now),
           createdAt: detection.createdAt || now.toISOString(),
           imageDeleted: detection.imageDeleted ?? true,
@@ -326,11 +389,7 @@ export const AppStateProvider: React.FC<{
         setCurrentResult(result)
         // Every completed analysis is real history (metadata only — no image).
         const safe = toHistorySafe(result)
-        setHistory((rows) => {
-          const next = rows.some((r) => r.id === safe.id) ? rows : [safe, ...rows]
-          persistHistory(userIdRef.current, next)
-          return next
-        })
+        changeHistory((rows) => (rows.some((r) => r.id === safe.id) ? rows : [safe, ...rows]))
         setAnalysisStage('completed')
       } catch (err) {
         setAnalysisStage('failed')
@@ -352,7 +411,7 @@ export const AppStateProvider: React.FC<{
         setAnalyzing(false)
       }
     },
-    [authState.user, authState.loading, activeDetector],
+    [authState.user, authState.loading, activeDetector, changeHistory],
   )
 
   return (
@@ -372,8 +431,7 @@ export const AppStateProvider: React.FC<{
         analysisStage,
         analysisStageLabel: ANALYSIS_STAGE_LABELS[analysisStage],
         runAnalysis,
-        saveResult,
-        isSaved,
+        renameResult,
         clearAnalysis,
       }}
     >

@@ -248,7 +248,9 @@ export interface AnalysisRunResultPayload {
   verdict_label: string
   confidence: number
   summary: string
+  /** The name this result is saved under in history — already de-duplicated. */
   file_name: string
+  original_file_name?: string
   created_at: string
   provider?: string
   findings?: AnalysisFindingPayload[]
@@ -412,6 +414,16 @@ export const analysisApi = {
     get<AnalysisDashboardResponse>(`/api/analysis/dashboard?limit=${encodeURIComponent(String(limit))}`),
 
   history: () => get<AnalysisHistoryRecord[]>('/api/analysis/history'),
+
+  /** Ids deleted on any device, used to drop this browser's cached copies. */
+  deletedHistoryIds: () => get<{ ids: string[] }>('/api/analysis/history/deleted'),
+
+  /** Save a result under a custom name; the server may add a "(n)" suffix. */
+  renameHistoryItem: (id: string, name: string) =>
+    request<{ id: string; fileName: string }>(`/api/analysis/history/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
 
   hideHistoryItem: (id: string) =>
     request<{ ok: boolean }>(`/api/analysis/history/${encodeURIComponent(id)}`, { method: 'DELETE' }),

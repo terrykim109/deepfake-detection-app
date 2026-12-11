@@ -1,6 +1,7 @@
 import sys
 import types
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -31,6 +32,10 @@ class _FakeDocRef:
 class _FakeQuery:
     def __init__(self, docs: list[_FakeDocument]):
         self._docs = docs
+
+    def where(self, field: str, op: str, value):
+        assert op == "=="
+        return _FakeQuery([doc for doc in self._docs if doc.to_dict().get(field) == value])
 
     def stream(self):
         return iter(self._docs)
@@ -234,6 +239,18 @@ from routers import analysis as analysis_router_module
 
 analysis_tracking.analysis_requests_ref = _FAKE_DB.collection("analysis_requests")
 
+
+@pytest.fixture(autouse=True)
+def _use_this_modules_fake_db(monkeypatch):
+    # Other test modules install their own fake collection at import time;
+    # point analysis_tracking back at this module's store for every test.
+    monkeypatch.setattr(
+        analysis_tracking,
+        "analysis_requests_ref",
+        _FAKE_DB.collection("analysis_requests"),
+    )
+
+
 app = FastAPI()
 app.include_router(analysis_router_module.router, prefix="/api")
 client = TestClient(app)
@@ -397,3 +414,117 @@ def test_complete_analysis_request_persists_classification_metadata():
     assert saved["verdict"] == "fake"
     assert saved["verdictLabel"] == "Likely manipulated"
     assert saved["summary"] == "Test summary."
+
+
+def _seed_named_result(request_id: str, user_id: str, file_name: str, **extra):
+    _FAKE_DB.collection("analysis_requests").document(request_id).set(
+        {
+            "requestId": request_id,
+            "resultId": f"R_{request_id}",
+            "userId": user_id,
+            "status": "success",
+            "fileName": file_name,
+            "verdict": "real",
+            "confidence": 10,
+            "createdAt": "2026-04-01T10:00:00+00:00",
+            "completedAt": "2026-04-01T10:00:10+00:00",
+            **extra,
+        }
+    )
+
+
+def test_unique_history_name_appends_smallest_free_suffix():
+    name = analysis_tracking.unique_history_name
+    assert name("photo.jpg", []) == "photo.jpg"
+    assert name("photo.jpg", ["photo.jpg"]) == "photo.jpg (1)"
+    assert name("photo.jpg", ["photo.jpg", "photo.jpg (1)"]) == "photo.jpg (2)"
+    # A gap is reused and other names are ignored.
+    assert name("photo.jpg", ["photo.jpg", "photo.jpg (2)", "other.jpg"]) == "photo.jpg (1)"
+    # Matching is case-sensitive.
+    assert name("photo.jpg", ["PHOTO.JPG", "Photo.jpg"]) == "photo.jpg"
+
+
+def test_unique_history_name_stays_within_max_length():
+    limit = analysis_tracking.HISTORY_NAME_MAX_LENGTH
+    long_name = "a" * (limit + 20)
+    first = analysis_tracking.unique_history_name(long_name, [])
+    assert first == "a" * limit
+    second = analysis_tracking.unique_history_name(long_name, [first])
+    assert len(second) == limit
+    assert second.endswith(" (1)")
+
+
+def test_assign_history_name_ignores_deleted_and_failed_records():
+    user = "user-naming"
+    _seed_named_result("N1", user, "cat.png")
+    _seed_named_result("N2", user, "cat.png (1)", historyDeleted=True)
+    _seed_named_result("N3", user, "dog.png", status="failure")
+
+    assert analysis_tracking.assign_history_name(user, "cat.png") == "cat.png (1)"
+    assert analysis_tracking.assign_history_name(user, "dog.png") == "dog.png"
+    # Another user's names never count.
+    assert analysis_tracking.assign_history_name("user-other", "cat.png") == "cat.png"
+
+
+def test_rename_history_item_applies_custom_name_and_dedupes():
+    user = "user-rename"
+    _seed_named_result("M1", user, "first.png")
+    _seed_named_result("M2", user, "second.png")
+    app.dependency_overrides[get_current_user] = lambda: {"uid": user, "claims": {}}
+    try:
+        custom = client.patch("/api/analysis/history/R_M1", json={"name": "  My result  "})
+        other_case = client.patch("/api/analysis/history/R_M2", json={"name": "my result"})
+        clash = client.patch("/api/analysis/history/R_M2", json={"name": "My result"})
+        same = client.patch("/api/analysis/history/R_M1", json={"name": "My result"})
+        history = client.get("/api/analysis/history").json()
+    finally:
+        app.dependency_overrides.clear()
+
+    assert custom.status_code == 200
+    assert custom.json() == {"id": "R_M1", "fileName": "My result"}
+    assert other_case.json()["fileName"] == "my result"
+    assert clash.json()["fileName"] == "My result (1)"
+    # Keeping an entry's own name does not suffix it.
+    assert same.json()["fileName"] == "My result"
+    assert sorted(item["fileName"] for item in history) == ["My result", "My result (1)"]
+
+
+def test_deleted_history_ids_lists_only_the_users_deleted_results():
+    user = "user-sync"
+    _seed_named_result("S1", user, "kept.png")
+    _seed_named_result("S2", user, "gone.png")
+    _seed_named_result("S3", "user-sync-other", "theirs.png", historyDeleted=True)
+    app.dependency_overrides.clear()
+    assert client.get("/api/analysis/history/deleted").status_code == 401
+
+    app.dependency_overrides[get_current_user] = lambda: {"uid": user, "claims": {}}
+    try:
+        before = client.get("/api/analysis/history/deleted")
+        client.delete("/api/analysis/history/R_S2")
+        after = client.get("/api/analysis/history/deleted")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert before.json() == {"ids": []}
+    assert after.json() == {"ids": ["R_S2"]}
+
+
+def test_rename_history_item_rejects_bad_names_and_foreign_results():
+    _seed_named_result("O1", "user-owner", "mine.png")
+    app.dependency_overrides[get_current_user] = lambda: {"uid": "user-intruder", "claims": {}}
+    try:
+        foreign = client.patch("/api/analysis/history/R_O1", json={"name": "stolen"})
+        blank = client.patch("/api/analysis/history/R_O1", json={"name": "   "})
+        too_long = client.patch(
+            "/api/analysis/history/R_O1",
+            json={"name": "x" * (analysis_tracking.HISTORY_NAME_MAX_LENGTH + 1)},
+        )
+        newline = client.patch("/api/analysis/history/R_O1", json={"name": "a\nb"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert foreign.status_code == 404
+    assert blank.status_code == 400
+    assert too_long.status_code == 400
+    assert newline.status_code == 400
+    assert _FAKE_DB.collection("analysis_requests")._by_id["O1"]["fileName"] == "mine.png"
