@@ -176,6 +176,18 @@ def get_user_analysis_history(user_id: str) -> list[dict[str, Any]]:
     return summarize_user_analyses(records, recent_limit=len(records))["recentAnalyses"]
 
 
+def get_deleted_history_ids(user_id: str) -> list[str]:
+    """Ids of results the user deleted, so other browsers can drop cached copies."""
+    query = analysis_requests_ref.where("userId", "==", user_id).where(
+        "historyDeleted", "==", True
+    )
+    ids: list[str] = []
+    for doc in query.stream():
+        data = doc.to_dict() or {}
+        ids.append(data.get("resultId") or data.get("requestId") or doc.id)
+    return ids
+
+
 def _is_visible_in_history(record: dict[str, Any]) -> bool:
     status = str(record.get("status") or "").strip().lower()
     return status in _COMPLETED_STATUSES and not record.get("historyDeleted")

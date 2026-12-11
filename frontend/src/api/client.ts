@@ -415,6 +415,9 @@ export const analysisApi = {
 
   history: () => get<AnalysisHistoryRecord[]>('/api/analysis/history'),
 
+  /** Ids deleted on any device, used to drop this browser's cached copies. */
+  deletedHistoryIds: () => get<{ ids: string[] }>('/api/analysis/history/deleted'),
+
   /** Save a result under a custom name; the server may add a "(n)" suffix. */
   renameHistoryItem: (id: string, name: string) =>
     request<{ id: string; fileName: string }>(`/api/analysis/history/${encodeURIComponent(id)}`, {

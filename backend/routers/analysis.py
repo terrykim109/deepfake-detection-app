@@ -17,6 +17,7 @@ from analysis_tracking import (
     assign_history_name,
     complete_analysis_request,
     create_analysis_request,
+    get_deleted_history_ids,
     get_user_analysis_history,
     get_user_analysis_records,
     hide_user_analysis_from_history,
@@ -81,6 +82,18 @@ async def analysis_history(user: dict = Depends(get_current_user)):
     """Return all completed history records belonging to the signed-in user."""
     try:
         return get_user_analysis_history(user["uid"])
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not load your history right now. Please try again.",
+        ) from exc
+
+
+@router.get("/analysis/history/deleted")
+async def deleted_analysis_history(user: dict = Depends(get_current_user)):
+    """Return ids the signed-in user deleted, so stale browser copies can be removed."""
+    try:
+        return {"ids": get_deleted_history_ids(user["uid"])}
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
