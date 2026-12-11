@@ -2,10 +2,16 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useAuth, type AuthState, type AuthActions } from './useAuth'
 import { type AnalysisResult } from '../data/mock'
 import { analysisApi, type AnalysisHistoryRecord } from '../api/client'
-import { createHttpDetector, DETECTION_UNAVAILABLE_LABEL } from '../detection/httpDetector'
+import {
+  createHttpDetector,
+  DETECTION_UNAVAILABLE_LABEL,
+  isLocalOnlyResultId,
+  LOCAL_RESULT_ID_PREFIX,
+} from '../detection/httpDetector'
 import type { AnalysisStage, Detector, Verdict } from '../detection/detector'
 import { ANALYSIS_STAGE_LABELS } from '../detection/detector'
 import { validateUploadSelection } from '../upload/validateUpload'
+import { historyNameError, uniqueHistoryName } from './historyNames'
 
 export type SortOrder = 'newest' | 'oldest' | 'manipulated' | 'authentic'
 
@@ -65,8 +71,9 @@ type AppStateValue = AuthState & AuthActions & {
   analysisStage: AnalysisStage
   analysisStageLabel: string
   runAnalysis: (file: File, preview: string | null, signal?: AbortSignal) => Promise<void>
-  saveResult: (result: AnalysisResult) => void
-  isSaved: (id: string) => boolean
+  /** Save a result under a custom name. Resolves to the name actually stored,
+      which gets a "(n)" suffix when another history entry already uses it. */
+  renameResult: (id: string, name: string) => Promise<string>
   clearAnalysis: () => void
 }
 
@@ -241,17 +248,39 @@ export const AppStateProvider: React.FC<{
     setAnalysisStage('idle')
   }, [])
 
-  const saveResult = useCallback(
-    (result: AnalysisResult) => {
-      const safe = toHistorySafe(result)
-      setHistory((rows) => {
-        const next = rows.some((r) => r.id === safe.id) ? rows : [safe, ...rows]
-        persistHistory(userIdRef.current, next)
-        return next
-      })
-    },
-    [],
-  )
+  const allHistoryRef = useRef(allHistory)
+  allHistoryRef.current = allHistory
+
+  const renameResult = useCallback(async (id: string, name: string) => {
+    const problem = historyNameError(name)
+    if (problem) throw new Error(problem)
+
+    let finalName: string
+    if (isLocalOnlyResultId(id)) {
+      // No server record to rename: de-duplicate against this browser's history.
+      finalName = uniqueHistoryName(
+        name,
+        allHistoryRef.current.filter((r) => r.id !== id).map((r) => r.fileName),
+      )
+    } else {
+      const response = await analysisApi.renameHistoryItem(id, name.trim())
+      if (response.error || !response.data) {
+        throw new Error(response.error || 'Could not save this name. Please try again.')
+      }
+      finalName = response.data.fileName
+    }
+
+    const rename = (rows: AnalysisResult[]) =>
+      rows.map((r) => (r.id === id ? { ...r, fileName: finalName } : r))
+    setFirebaseHistory(rename)
+    setHistory((rows) => {
+      const next = rename(rows)
+      persistHistory(userIdRef.current, next)
+      return next
+    })
+    setCurrentResult((current) => (current?.id === id ? { ...current, fileName: finalName } : current))
+    return finalName
+  }, [])
 
   const deleteResult = useCallback(async (id: string) => {
     const response = await analysisApi.hideHistoryItem(id)
@@ -264,11 +293,6 @@ export const AppStateProvider: React.FC<{
       return next
     })
   }, [])
-
-  const isSaved = useCallback(
-    (id: string) => allHistory.some((r) => r.id === id),
-    [allHistory],
-  )
 
   const runAnalysis = useCallback(
     async (file: File, preview: string | null, signal?: AbortSignal) => {
@@ -305,8 +329,12 @@ export const AppStateProvider: React.FC<{
           verdictLabel: detection.verdictLabel,
           confidence: detection.confidence,
           summary: detection.summary,
-          id: detection.id || `r_${now.getTime()}`,
-          fileName: file.name,
+          id: detection.id || `${LOCAL_RESULT_ID_PREFIX}${now.getTime()}`,
+          // The server names results it keeps; a run it has no record of is
+          // named here, against this browser's history, by the same rule.
+          fileName:
+            detection.fileName ||
+            uniqueHistoryName(file.name, allHistoryRef.current.map((r) => r.fileName)),
           timestamp: formatTimestamp(now),
           createdAt: detection.createdAt || now.toISOString(),
           imageDeleted: detection.imageDeleted ?? true,
@@ -372,8 +400,7 @@ export const AppStateProvider: React.FC<{
         analysisStage,
         analysisStageLabel: ANALYSIS_STAGE_LABELS[analysisStage],
         runAnalysis,
-        saveResult,
-        isSaved,
+        renameResult,
         clearAnalysis,
       }}
     >
