@@ -157,7 +157,7 @@ export const History: React.FC = () => {
 
                 <IconButton
                   className="history-row-delete"
-                  icon="/assets/icon-x-octagon.svg"
+                  icon={<TrashIcon />}
                   label={`Delete ${row.fileName}`}
                   onClick={() => setPendingDelete(row.id)}
                 />

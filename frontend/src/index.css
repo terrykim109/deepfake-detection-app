@@ -1158,6 +1158,9 @@
   .history-row-delete { margin-top: var(--space-3); }
 }
 
+/* Smaller glyph, same 44px touch target; red matches the delete dialog's icon */
+.history-row-delete { padding: 10px; color: var(--verdict-fake-fg); }
+
 /* ───────────── Profile ───────────── */
 .profile {
   max-width: 880px;
