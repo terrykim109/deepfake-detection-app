@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { Modal } from '../components/Modal'
+import { RenameResultModal } from '../components/RenameResultModal'
 import { hasManipulationScore, isFlaggedAsManipulated, useAppState, type SortOrder } from '../state/AppState'
-import { Alert, Button, Card, EmptyState, IconButton, PageHeader, Select, TextField, Toast, TrashIcon, VerdictBadge } from '../components/ui'
+import { Alert, Button, Card, EmptyState, IconButton, PageHeader, PencilIcon, Select, TextField, Toast, TrashIcon, VerdictBadge } from '../components/ui'
 
 const SORT_OPTIONS = [
   { value: 'newest', label: 'Newest' },
@@ -31,10 +32,19 @@ export const History: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
-  const [showDeleted, setShowDeleted] = useState(false)
+  const [pendingRename, setPendingRename] = useState<{ id: string; fileName: string } | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number>()
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), [])
+
+  const showToast = (message: string, duration = 2400) => {
+    setToast(message)
+    /* Restart the timer so a second message gets its full time rather than
+       inheriting the tail of the first one. */
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), duration)
+  }
 
   const normalizedSearch = searchQuery.trim().toLowerCase()
   const category = searchParams.get('category')
@@ -68,21 +78,23 @@ export const History: React.FC = () => {
     try {
       await deleteResult(pendingDelete)
       setPendingDelete(null)
-      setShowDeleted(true)
-      /* Restart the timer so a second delete gets a full toast rather than
-         inheriting the tail of the first one. */
-      window.clearTimeout(toastTimer.current)
-      toastTimer.current = window.setTimeout(() => setShowDeleted(false), 2400)
+      showToast('Successfully Deleted!')
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Could not delete this result.')
     }
+  }
+
+  const handleRenamed = (requested: string, stored: string) => {
+    setPendingRename(null)
+    if (stored === requested) showToast('Successfully Renamed!')
+    else showToast(`“${requested}” is already in your History, so this result was renamed to “${stored}”.`, 5000)
   }
 
   const open = (id: string) => navigate(`/result/${id}`)
 
   return (
     <AppShell>
-      {showDeleted && <Toast message="Successfully Deleted!" />}
+      {toast && <Toast message={toast} />}
 
       <PageHeader
         title="History"
@@ -136,15 +148,28 @@ export const History: React.FC = () => {
           <ul className="history-list" aria-label="History results" tabIndex={0}>
             {pageHistory.map((row) => (
               <Card as="li" padding="none" interactive className="history-row" key={row.id}>
-                {/* Whole-row button opens the result; delete is a sibling so
-                    controls are never nested (WCAG 4.1.2). */}
-                <button
-                  type="button"
-                  className="history-row-open"
-                  onClick={() => open(row.id)}
-                >
-                  <span className="history-row-info">
-                    <span className="history-row-name">{row.fileName}</span>
+                <div className="history-row-info">
+                  {/* The name button's hit area is stretched over the whole row;
+                      rename and delete sit above it as siblings so controls
+                      are never nested (WCAG 4.1.2). */}
+                  <div className="history-row-title">
+                    <button
+                      type="button"
+                      className="history-row-name"
+                      aria-describedby={`history-details-${row.id}`}
+                      onClick={() => open(row.id)}
+                    >
+                      {row.fileName}
+                    </button>
+                    <IconButton
+                      className="history-row-rename"
+                      size="sm"
+                      icon={<PencilIcon />}
+                      label={`Rename ${row.fileName}`}
+                      onClick={() => setPendingRename({ id: row.id, fileName: row.fileName })}
+                    />
+                  </div>
+                  <div id={`history-details-${row.id}`} className="history-row-details">
                     <span className="history-row-meta">
                       <VerdictBadge verdict={row.verdict} label={row.verdictLabel} size="sm" />
                       {hasManipulationScore(row.verdictLabel) && (
@@ -152,8 +177,8 @@ export const History: React.FC = () => {
                       )}
                     </span>
                     <span className="history-row-time">{row.timestamp}</span>
-                  </span>
-                </button>
+                  </div>
+                </div>
 
                 <IconButton
                   className="history-row-delete"
@@ -195,6 +220,15 @@ export const History: React.FC = () => {
         )}
       </Card>
       {historyLoadError && <Alert tone="error">{historyLoadError}</Alert>}
+
+      {pendingRename && (
+        <RenameResultModal
+          id={pendingRename.id}
+          fileName={pendingRename.fileName}
+          onClose={() => setPendingRename(null)}
+          onRenamed={handleRenamed}
+        />
+      )}
 
       {pendingDelete && (
         <Modal
