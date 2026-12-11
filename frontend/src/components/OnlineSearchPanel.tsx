@@ -16,26 +16,6 @@ function matchClass(matchType: OnlineSearchHit['matchType']): string {
   return 'online-search__badge online-search__badge--related'
 }
 
-function StatsGrid({ data }: { data: OnlineSearchInfo }) {
-  const items = [
-    { value: data.totalCount, label: 'Results found', hint: 'Exact + visually similar' },
-    { value: data.exactCount, label: 'Exact matches', hint: 'The same image, found online' },
-    { value: data.visualCount, label: 'Visual matches', hint: 'Visually similar images' },
-    { value: data.relatedCount, label: 'Related content', hint: 'Related results from the search' },
-  ]
-  return (
-    <div className="summary-stats">
-      {items.map((item) => (
-        <div className="summary-stats__item" key={item.label}>
-          <p className="summary-stats__number">{item.value}</p>
-          <p className="summary-stats__label">{item.label}</p>
-          <p className="summary-stats__hint">{item.hint}</p>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 function ResultRow({ item }: { item: OnlineSearchHit }) {
   return (
     <li className="online-search__item">
@@ -81,7 +61,7 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
     <section className="online-search" aria-labelledby="online-search-title">
       <div className="online-search__header">
         <h2 id="online-search-title" className="online-search__title-heading">
-          Reverse image search
+          Seen online
         </h2>
         {countLabel ? <p className="online-search__count">{countLabel}</p> : null}
       </div>
@@ -93,22 +73,48 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
           {data.error || 'Online search could not be completed. Deepfake detection results above are unaffected.'}
         </p>
       ) : data.status === 'empty' || results.length === 0 ? (
-        <>
-          <StatsGrid data={data} />
-          <p className="online-search__state" role="status">
-            No matching or visually similar images were found online for this upload.
-          </p>
-        </>
+        <p className="online-search__state" role="status">
+          No matching or visually similar images were found online for this upload.
+        </p>
       ) : (
         <>
-          <StatsGrid data={data} />
+          <p className="online-search__breakdown">
+            <span>
+              {data.exactCount} exact match{data.exactCount === 1 ? '' : 'es'}
+            </span>
+            {data.visualCount > 0 && (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span>{data.visualCount} visually similar</span>
+              </>
+            )}
+            {data.relatedCount > 0 && (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span>{data.relatedCount} related</span>
+              </>
+            )}
+          </p>
+
           <ul className="online-search__list">
             {results.slice(0, PREVIEW_COUNT).map((item) => (
               <ResultRow key={`${item.matchType}:${item.link}`} item={item} />
             ))}
           </ul>
 
-          {canExpand ? (
+          {data.totalCount > results.length ? (
+            <p className="online-search__state online-search__top-note">
+              <button
+                type="button"
+                className="online-search__toggle online-search__toggle--inline"
+                aria-haspopup="dialog"
+                onClick={() => setShowAll(true)}
+              >
+                See more
+              </button>{' '}
+              — Showing the top {results.length} of {data.totalCount} results.
+            </p>
+          ) : canExpand ? (
             <button
               type="button"
               className="online-search__toggle"
@@ -118,10 +124,15 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
               See more
             </button>
           ) : null}
+
+          {data.visualCount > 0 && (
+            <p className="online-search__state online-search__explanation">
+              Visually similar images look alike — similar subject, composition, or style —
+              but are not the same image. Exact matches are copies of the same image found online.
+            </p>
+          )}
         </>
       )}
-
-      {data ? <p className="online-search__disclaimer">{data.disclaimer}</p> : null}
 
       {showAll && (
         <Modal

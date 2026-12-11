@@ -1,5 +1,5 @@
 import React from "react";
-import { Alert } from "./ui";
+import { Alert, Card } from "./ui";
 import type { ForensicsResult } from "../api/client";
 
 function formatOutliers(count?: number, total?: number): string {
@@ -17,15 +17,15 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
 
   return (
     <section className="forensics-results" aria-label="Forensics result">
-      <section className="forensics-section">
+      <Card padding="lg" className="forensics-section">
         <h3>Content provenance (C2PA)</h3>
         <Alert tone={c2pa.found ? "success" : "info"}>
           {c2pa.detail}
           {c2pa.claim_generator && <> — generator: {c2pa.claim_generator}</>}
         </Alert>
-      </section>
+      </Card>
 
-      <section className="forensics-section">
+      <Card padding="lg" className="forensics-section">
         <h3>Metadata / EXIF</h3>
         {metadata.available ? (
           <>
@@ -63,7 +63,7 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
             Metadata extraction failed: {metadata.error ?? "unknown error"}
           </Alert>
         )}
-      </section>
+      </Card>
 
       <p className="forensics-hint">
         Red outlines mark blocks that differ a lot from their immediate
@@ -72,7 +72,7 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
         isn&apos;t proof of a manipulated/edited image.
       </p>
 
-      <section className="forensics-section">
+      <Card padding="lg" className="forensics-section">
         <h3>Error Level Analysis (ELA)</h3>
         {ela.available ? (
           <div className="forensics-image-row">
@@ -99,9 +99,9 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
             ELA failed: {ela.error ?? "unknown error"}
           </Alert>
         )}
-      </section>
+      </Card>
 
-      <section className="forensics-section">
+      <Card padding="lg" className="forensics-section">
         <h3>Noise analysis</h3>
         {noise.available ? (
           <div className="forensics-image-row">
@@ -129,9 +129,9 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
             Noise analysis failed: {noise.error ?? "unknown error"}
           </Alert>
         )}
-      </section>
+      </Card>
 
-      <section className="forensics-section">
+      <Card padding="lg" className="forensics-section">
         <h3>Edge / gradient detection</h3>
         {edges.available ? (
           <div className="forensics-image-row">
@@ -161,7 +161,7 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
             Edge detection failed: {edges.error ?? "unknown error"}
           </Alert>
         )}
-      </section>
+      </Card>
     </section>
   );
 };

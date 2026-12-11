@@ -59,39 +59,6 @@ const ClampedText: React.FC<{
   )
 }
 
-/* Compact at-a-glance strip built only from data already shown below. */
-const AnalysisOverview: React.FC = () => {
-  const { currentResult } = useAppState()
-  if (!currentResult) return null
-  const { onlineSearch, forensics, findings } = currentResult
-  const searchValue = !onlineSearch
-    ? 'Not returned'
-    : onlineSearch.status === 'error'
-      ? 'Unavailable'
-      : `${onlineSearch.totalCount} result${onlineSearch.totalCount === 1 ? '' : 's'} found`
-  const forensicsValue = !forensics
-    ? 'Not returned'
-    : forensics.metadata?.available
-      ? `${forensics.metadata.file_info?.format ?? 'Image'} · ${forensics.metadata.file_info?.width ?? '—'} × ${forensics.metadata.file_info?.height ?? '—'}`
-      : 'Partially available'
-  const items = [
-    { label: 'Reverse image search', value: searchValue, note: onlineSearch && onlineSearch.status !== 'error' ? `${onlineSearch.exactCount} exact · ${onlineSearch.visualCount} visual` : undefined },
-    { label: 'File forensics', value: forensicsValue, note: forensics?.c2pa.found ? 'C2PA signature detected' : undefined },
-    { label: 'Flagged regions', value: findings && findings.length > 0 ? `${findings.length} region${findings.length === 1 ? '' : 's'} marked` : 'None marked', note: undefined },
-  ]
-  return (
-    <dl className="result-overview" aria-label="Analysis overview">
-      {items.map((item) => (
-        <div className="result-overview__item" key={item.label}>
-          <dt className="result-overview__label">{item.label}</dt>
-          <dd className="result-overview__value">{item.value}</dd>
-          {item.note ? <p className="result-overview__note">{item.note}</p> : null}
-        </div>
-      ))}
-    </dl>
-  )
-}
-
 /* Figma: "Results — 3 options", option D. Image and flagged areas on the
    left; verdict, manipulation score and what the models found on the
    right, then the detailed summary and online search. Forensics stays
@@ -137,10 +104,7 @@ export const Results: React.FC = () => {
             <h2 id="result-image-title" className="result-label">
               Your image
             </h2>
-            <span className="result-image__meta">
-              <span className="result-image__file">{currentResult.fileName}</span>
-              <span className="result-image__time">Analyzed {currentResult.timestamp}</span>
-            </span>
+            <span className="result-image__file">{currentResult.fileName}</span>
           </header>
 
           {previewUrl ? (
@@ -213,53 +177,42 @@ export const Results: React.FC = () => {
             </div>
           </section>
 
-          <AnalysisOverview />
-
           {/* The level summary service and its component (LevelSummary) are on
               feature/generated-summary. Until that merges, this box shows the
               controls disabled and generates nothing. */}
-          <details className="result-card result-summary-disclosure">
-            <summary className="result-summary-disclosure__summary">
-              Detailed summary
-              <span className="result-summary-disclosure__hint">Not connected yet</span>
-            </summary>
-            <div className="result-summary-disclosure__body">
-              <div className="result-summary__head">
-                <h2 id="detailed-summary-title" className="visually-hidden">
-                  Detailed summary
-                </h2>
-                <p className="result-summary__notice">
-                  Generating a summary uploads your temporary preview to our server for in-memory forensic checks.
-                  Only text findings go to the AI summary service.
-                </p>
-              </div>
-              <div className="result-summary__controls">
-                <label htmlFor="summary-level">Explanation level</label>
-                <select id="summary-level" className="result-summary__select" defaultValue="beginner" disabled>
-                  <option value="beginner">Beginner</option>
-                  <option value="intermediate">Intermediate</option>
-                  <option value="technical">Technical</option>
-                </select>
-                <button type="button" className="result-summary__generate" disabled>
-                  Generate summary
-                </button>
-              </div>
-              <p className="result-summary__status" role="status">
-                Summary generation isn’t connected yet.
+          <section className="result-card result-summary" aria-labelledby="detailed-summary-title">
+            <div className="result-summary__head">
+              <h2 id="detailed-summary-title" className="result-summary__title">
+                Detailed summary
+              </h2>
+              <p className="result-summary__notice">
+                Generating a summary uploads your temporary preview to our server for in-memory forensic checks.
+                Only text findings go to the AI summary service.
               </p>
             </div>
-          </details>
+            <div className="result-summary__controls">
+              <label htmlFor="summary-level">Explanation level</label>
+              <select id="summary-level" className="result-summary__select" defaultValue="beginner" disabled>
+                <option value="beginner">Beginner</option>
+                <option value="intermediate">Intermediate</option>
+                <option value="technical">Technical</option>
+              </select>
+              <button type="button" className="result-summary__generate" disabled>
+                Generate summary
+              </button>
+            </div>
+            <p className="result-summary__status" role="status">
+              Summary generation isn’t connected yet.
+            </p>
+          </section>
 
           <OnlineSearchPanel data={currentResult.onlineSearch} />
         </div>
       </div>
 
       {currentResult.forensics && (
-        <details className="ui-card forensics-disclosure">
-          <summary className="forensics-disclosure__summary">
-            File forensics
-            <span className="forensics-disclosure__hint">Metadata · ELA · Noise · Edges · C2PA</span>
-          </summary>
+        <details className="ui-card ui-card--pad-lg forensics-disclosure">
+          <summary className="forensics-disclosure__summary">Forensics</summary>
           <ForensicsPanel forensics={currentResult.forensics} />
         </details>
       )}

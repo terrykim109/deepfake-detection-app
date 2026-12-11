@@ -49,7 +49,7 @@ const ReverseSearchSection: React.FC<{ result: AnalysisResult }> = ({ result }) 
   const stats = [
     { value: summary.totalCount, label: 'Results found', hint: 'Exact + visually similar' },
     { value: summary.exactCount, label: 'Exact matches', hint: 'The same image, found online' },
-    { value: summary.visualCount, label: 'Visual matches', hint: 'Visually similar images' },
+    { value: summary.visualCount, label: 'Visual matches', hint: 'Look alike, but not the same image' },
     { value: summary.relatedCount, label: 'Related content', hint: 'Related results from the search' },
   ]
   return (
@@ -72,8 +72,9 @@ const ReverseSearchSection: React.FC<{ result: AnalysisResult }> = ({ result }) 
             ))}
           </div>
           <p className="detail-section-note">
-            Counts were recorded at analysis time; individual result links from
-            that search were not saved.
+            Counts reflect all matches returned by the search at analysis time;
+            only the top results were shown then, and individual result links
+            were not saved.
           </p>
         </>
       )}
