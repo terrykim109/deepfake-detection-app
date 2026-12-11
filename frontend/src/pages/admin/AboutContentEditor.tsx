@@ -126,7 +126,7 @@ export const AboutContentEditor: React.FC = () => {
     <div className="content-editor">
       <PageHeader
         title="About Us"
-        subtitle="Edit sections and team members. Premium remains described as a future offering."
+        subtitle="Edit sections and team members."
       />
       <ContentStatusBar
         status={status}
@@ -190,7 +190,7 @@ export const AboutContentEditor: React.FC = () => {
 
       <section className="content-editor__section">
         <div className="content-editor__section-head">
-          <h2>Accessibility and Membership</h2>
+          <h2>Accessibility</h2>
           <ToggleField
             label="Show section"
             checked={draft.accessVisible}
@@ -220,17 +220,6 @@ export const AboutContentEditor: React.FC = () => {
             label="Try It Free destination"
             value={draft.tryItHref}
             onChange={(v) => update('tryItHref', v)}
-          />
-          <Field
-            label="Explore Membership label"
-            value={draft.membershipLabel}
-            onChange={(v) => update('membershipLabel', v)}
-          />
-          <Field
-            label="Membership coming-soon note"
-            value={draft.membershipNote}
-            multiline
-            onChange={(v) => update('membershipNote', v)}
           />
         </div>
       </section>
