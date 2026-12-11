@@ -147,8 +147,6 @@ class AboutContent(BaseModel):
     )
     try_it_label: str = Field(..., alias="tryItLabel", min_length=1, max_length=80)
     try_it_href: str = Field(..., alias="tryItHref", max_length=500)
-    membership_label: str = Field(..., alias="membershipLabel", min_length=1, max_length=80)
-    membership_note: str = Field(..., alias="membershipNote", max_length=1000)
     access_visible: bool = Field(default=True, alias="accessVisible")
     team_heading: str = Field(..., alias="teamHeading", min_length=1, max_length=200)
     team_description: str = Field(..., alias="teamDescription", max_length=2000)

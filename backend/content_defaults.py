@@ -47,18 +47,11 @@ ABOUT_DEFAULT: dict[str, Any] = {
         "Our core image-screening experience is free and accessible to everyone."
     ),
     "accessDescriptionSecondary": (
-        "An optional Premium membership is planned for access to additional AI "
-        "models and expanded capabilities — including advanced options such as "
-        "Claude Opus 5.5, subject to integration and availability. Membership is "
-        "not available to purchase yet."
+        "Anyone can upload an image and receive a plain-language assessment, "
+        "explained for everyday users rather than specialists."
     ),
     "tryItLabel": "Try It Free",
     "tryItHref": "/create-account",
-    "membershipLabel": "Explore Membership",
-    "membershipNote": (
-        "Premium membership is a future offering. There is no pricing or checkout "
-        "yet — we'll share details when it becomes available."
-    ),
     "accessVisible": True,
     "teamHeading": "Meet the People Behind the Project.",
     "teamDescription": (
@@ -76,7 +69,6 @@ ABOUT_DEFAULT: dict[str, Any] = {
             "contribution": "",
             "photoSrc": "",
         },
-        {"id": "trinity-ma", "name": "Trinity Ma", "role": "QA Engineer", "contribution": "", "photoSrc": ""},
     ],
     "footerDisclaimer": "A screening tool, not forensic proof.",
     "footerCopyright": "© 2026 Deepfake Detection",

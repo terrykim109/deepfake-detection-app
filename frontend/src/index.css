@@ -231,24 +231,6 @@
 }
 .about-section__body + .about-section__body { margin-top: var(--space-3); }
 
-.about-cta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-top: var(--space-6);
-}
-.about-membership-note {
-  margin-top: var(--space-4);
-  max-width: 36rem;
-  padding: var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  border: 1px solid var(--borders);
-  font-size: var(--fs-sm);
-  line-height: 1.5;
-  color: var(--secondary-text);
-}
-
 .about-team {
   list-style: none;
   display: grid;
@@ -312,9 +294,94 @@
 }
 
 @media (max-width: 767px) {
-  .about-cta { flex-direction: column; }
-  .about-cta .ui-btn { width: 100%; }
   .about-team { grid-template-columns: 1fr; }
+}
+
+/* ───────────── About (in-app) ─────────────
+   Same published content as the public page, presented with the
+   authenticated app's surfaces, tokens and spacing. */
+.app-about { margin-top: var(--space-5); margin-left: var(--space-2); }
+.app-about-section {
+  padding: var(--space-6) 0;
+  border-top: 1px solid var(--borders);
+  margin-top: var(--space-6);
+}
+.app-about-section:first-of-type { margin-top: var(--space-5); }
+.app-about-section__title {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+  margin: 0;
+}
+.app-about-section__body {
+  margin-top: var(--space-3);
+  max-width: 44rem;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  color: var(--secondary-text);
+}
+.app-about-section__body + .app-about-section__body { margin-top: var(--space-3); }
+.app-about-team {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-5) 0 0;
+  padding: 0;
+}
+.app-about-team > li { min-width: 0; display: flex; }
+.app-about-team__card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.app-about-team__photo,
+.app-about-team__avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-md);
+  flex: none;
+  object-fit: cover;
+}
+.app-about-team__avatar {
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft-bg);
+  color: var(--accent-ink);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.app-about-team__meta { flex: 1; min-width: 0; }
+.app-about-team__name {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-strong);
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  margin: 0;
+}
+.app-about-team__role {
+  margin-top: var(--space-1);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--secondary-text);
+  overflow-wrap: break-word;
+}
+.app-about-fineprint {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--borders);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--secondary-text);
+}
+@media (max-width: 767px) {
+  .app-about-team { grid-template-columns: 1fr; }
 }
 
 /* ───────────── Auth (Log in / Create account) ───────────── */
