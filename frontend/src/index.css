@@ -1218,8 +1218,10 @@
   padding-top: var(--space-5);
   border-top: 1px solid var(--borders);
 }
-.profile-status { font-size: 0.8125rem; color: var(--secondary-text); }
+.profile-status { font-size: var(--fs-md); color: var(--secondary-text); }
 .profile-status--saved { color: var(--alert-success-fg); }
+.profile-status--unsaved { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--verdict-fake-fg); }
+.profile-status--unsaved svg { width: 18px; height: 18px; flex-shrink: 0; }
 .profile-card__footer .ui-btn { min-width: 180px; }
 
 .profile-password { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-4); }
