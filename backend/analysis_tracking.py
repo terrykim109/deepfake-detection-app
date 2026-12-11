@@ -9,6 +9,158 @@ analysis_requests_ref = db.collection("analysis_requests")
 
 _COMPLETED_STATUSES = {"success", "completed"}
 _VALID_VERDICTS = {"real", "warn", "fake"}
+_MAX_COUNT = 1_000_000
+_MAX_FLOAT = 1e12
+
+
+def _clamp_count(value: Any) -> int:
+    """Coerce a count to a non-negative int within a sane bound (default 0)."""
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(number, _MAX_COUNT))
+
+
+def _safe_float(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):  # NaN / inf
+        return None
+    return max(-_MAX_FLOAT, min(number, _MAX_FLOAT))
+
+
+def _safe_int(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _count_or_none(value: Any) -> int | None:
+    number = _safe_int(value)
+    return None if number is None else _clamp_count(number)
+
+
+def _safe_str(value: Any, limit: int = 100) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    return text[:limit] or None
+
+
+def _normalize_reverse_search_summary(value: Any) -> dict[str, Any] | None:
+    """Whitelist/clamp a reverse-search summary (camelCase or snake_case input).
+
+    totalCount is taken as supplied by the search pipeline (exact + visual);
+    relatedCount is kept as its own separate count, never folded into total.
+    """
+    if not isinstance(value, dict) or not value:
+        return None
+    raw_status = str(value.get("status") or "").strip().lower()
+    if raw_status in {"success", "completed"}:
+        raw_status = "ok"
+    status = raw_status[:100] or "error"
+    return {
+        "status": status,
+        "totalCount": _clamp_count(value.get("totalCount", value.get("total_count"))),
+        "exactCount": _clamp_count(value.get("exactCount", value.get("exact_count"))),
+        "visualCount": _clamp_count(value.get("visualCount", value.get("visual_count"))),
+        "relatedCount": _clamp_count(value.get("relatedCount", value.get("related_count"))),
+    }
+
+
+def _normalize_forensics_summary(value: Any) -> dict[str, Any] | None:
+    """Whitelist-rebuild a forensics summary.
+
+    Defense-in-depth: even if a caller passes raw run_forensics() output,
+    only the known scalar fields survive — never raw EXIF, GPS,
+    identifiers, error strings, or base64 heatmaps.
+    """
+    if not isinstance(value, dict) or not value:
+        return None
+
+    def _sub(key: str) -> dict[str, Any]:
+        sub = value.get(key)
+        return sub if isinstance(sub, dict) else {}
+
+    metadata = _sub("metadata")
+    ela = _sub("ela")
+    noise = _sub("noise")
+    edges = _sub("edges")
+    c2pa = _sub("c2pa")
+    return {
+        "metadata": {
+            "available": bool(metadata.get("available")),
+            "format": _safe_str(metadata.get("format")),
+            "width": _count_or_none(metadata.get("width")),
+            "height": _count_or_none(metadata.get("height")),
+            "mode": _safe_str(metadata.get("mode")),
+            "fileSize": _count_or_none(metadata.get("fileSize", metadata.get("file_size"))),
+            "hasExif": bool(metadata.get("hasExif", metadata.get("has_exif"))),
+            "hasGps": bool(metadata.get("hasGps", metadata.get("has_gps"))),
+        },
+        "ela": {
+            "available": bool(ela.get("available")),
+            "meanError": _safe_float(ela.get("meanError", ela.get("mean_error"))),
+            "maxError": _safe_float(ela.get("maxError", ela.get("max_error"))),
+            "jpegQuality": _count_or_none(ela.get("jpegQuality", ela.get("jpeg_quality"))),
+            "outlierBlockCount": _count_or_none(
+                ela.get("outlierBlockCount", ela.get("outlier_block_count"))
+            ),
+            "totalBlockCount": _count_or_none(
+                ela.get("totalBlockCount", ela.get("total_block_count"))
+            ),
+        },
+        "noise": {
+            "available": bool(noise.get("available")),
+            "meanBlockVariance": _safe_float(
+                noise.get("meanBlockVariance", noise.get("mean_block_variance"))
+            ),
+            "stdBlockVariance": _safe_float(
+                noise.get("stdBlockVariance", noise.get("std_block_variance"))
+            ),
+            "outlierBlockCount": _count_or_none(
+                noise.get("outlierBlockCount", noise.get("outlier_block_count"))
+            ),
+            "totalBlockCount": _count_or_none(
+                noise.get("totalBlockCount", noise.get("total_block_count"))
+            ),
+        },
+        "edges": {
+            "available": bool(edges.get("available")),
+            "meanEdgeDensity": _safe_float(
+                edges.get("meanEdgeDensity", edges.get("mean_edge_density"))
+            ),
+            "stdEdgeDensity": _safe_float(
+                edges.get("stdEdgeDensity", edges.get("std_edge_density"))
+            ),
+            "maxEdgeDensity": _safe_float(
+                edges.get("maxEdgeDensity", edges.get("max_edge_density"))
+            ),
+            "outlierBlockCount": _count_or_none(
+                edges.get("outlierBlockCount", edges.get("outlier_block_count"))
+            ),
+            "totalBlockCount": _count_or_none(
+                edges.get("totalBlockCount", edges.get("total_block_count"))
+            ),
+        },
+        "c2pa": {
+            # None = unknown (records persisted before this field existed);
+            # new summaries always carry an explicit boolean.
+            "available": c2pa.get("available") if isinstance(c2pa.get("available"), bool) else None,
+            "found": bool(c2pa.get("found")),
+            "claimGenerator": _safe_str(c2pa.get("claimGenerator", c2pa.get("claim_generator")), 200),
+        },
+    }
 
 
 def create_analysis_request(user_id: str) -> str:
@@ -42,6 +194,8 @@ def complete_analysis_request(
     verdict: str | None = None,
     verdict_label: str | None = None,
     summary: str | None = None,
+    reverse_search_summary: dict[str, Any] | None = None,
+    forensics_summary: dict[str, Any] | None = None,
 ) -> None:
     payload: dict[str, Any] = {
         "status": status,
@@ -79,6 +233,12 @@ def complete_analysis_request(
         payload["verdictLabel"] = verdict_label[:100]
     if summary:
         payload["summary"] = summary[:1000]
+    normalized_reverse = _normalize_reverse_search_summary(reverse_search_summary)
+    if normalized_reverse is not None:
+        payload["reverseSearchSummary"] = normalized_reverse
+    normalized_forensics = _normalize_forensics_summary(forensics_summary)
+    if normalized_forensics is not None:
+        payload["forensicsSummary"] = normalized_forensics
     analysis_requests_ref.document(request_id).set(payload, merge=True)
 
 
@@ -99,6 +259,7 @@ def summarize_user_analyses(
     records: Iterable[dict[str, Any]],
     *,
     recent_limit: int = 5,
+    include_forensics_summary: bool = True,
 ) -> dict[str, Any]:
     """
     Calculate dashboard statistics and recent analyses from all of a user's
@@ -137,19 +298,25 @@ def summarize_user_analyses(
         verdict = raw_verdict if raw_verdict in _VALID_VERDICTS else None
         result_id = record.get("resultId")
         request_id = record.get("requestId")
-        recent_analyses.append(
-            {
-                "id": result_id or request_id or "",
-                "requestId": request_id,
-                "resultId": result_id,
-                "fileName": record.get("fileName") or None,
-                "verdict": verdict,
-                "verdictLabel": record.get("verdictLabel") or None,
-                "confidence": record.get("confidence"),
-                "summary": record.get("summary") or None,
-                "createdAt": record.get("completedAt") or record.get("createdAt"),
-            }
-        )
+        entry: dict[str, Any] = {
+            "id": result_id or request_id or "",
+            "requestId": request_id,
+            "resultId": result_id,
+            "fileName": record.get("fileName") or None,
+            "verdict": verdict,
+            "verdictLabel": record.get("verdictLabel") or None,
+            "confidence": record.get("confidence"),
+            "summary": record.get("summary") or None,
+            "createdAt": record.get("completedAt") or record.get("createdAt"),
+            "reverseSearchSummary": _normalize_reverse_search_summary(
+                record.get("reverseSearchSummary")
+            ),
+        }
+        if include_forensics_summary:
+            entry["forensicsSummary"] = _normalize_forensics_summary(
+                record.get("forensicsSummary")
+            )
+        recent_analyses.append(entry)
 
     return {
         "stats": {

@@ -78,24 +78,23 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
         </p>
       ) : (
         <>
-          {(data.exactCount > 0 || data.visualCount > 0) && (
-            <p className="online-search__breakdown">
-              {data.exactCount > 0 ? (
-                <span>
-                  {data.exactCount} exact match{data.exactCount === 1 ? '' : 'es'}
-                </span>
-              ) : null}
-              {data.exactCount > 0 && data.visualCount > 0 ? <span aria-hidden="true"> · </span> : null}
-              {data.visualCount > 0 ? (
-                <span>
-                  {data.visualCount} visually similar
-                  {data.relatedCount > 0 ? ` · ${data.relatedCount} related` : ''}
-                </span>
-              ) : data.relatedCount > 0 ? (
+          <p className="online-search__breakdown">
+            <span>
+              {data.exactCount} exact match{data.exactCount === 1 ? '' : 'es'}
+            </span>
+            {data.visualCount > 0 && (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span>{data.visualCount} visually similar</span>
+              </>
+            )}
+            {data.relatedCount > 0 && (
+              <>
+                <span aria-hidden="true"> · </span>
                 <span>{data.relatedCount} related</span>
-              ) : null}
-            </p>
-          )}
+              </>
+            )}
+          </p>
 
           <ul className="online-search__list">
             {results.slice(0, PREVIEW_COUNT).map((item) => (
@@ -103,7 +102,19 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
             ))}
           </ul>
 
-          {canExpand ? (
+          {data.totalCount > results.length ? (
+            <p className="online-search__state online-search__top-note">
+              <button
+                type="button"
+                className="online-search__toggle online-search__toggle--inline"
+                aria-haspopup="dialog"
+                onClick={() => setShowAll(true)}
+              >
+                See more
+              </button>{' '}
+              — Showing the top {results.length} of {data.totalCount} results.
+            </p>
+          ) : canExpand ? (
             <button
               type="button"
               className="online-search__toggle"
@@ -113,6 +124,13 @@ export const OnlineSearchPanel: React.FC<{ data: OnlineSearchInfo | null | undef
               See more
             </button>
           ) : null}
+
+          {data.visualCount > 0 && (
+            <p className="online-search__state online-search__explanation">
+              Visually similar images look alike — similar subject, composition, or style —
+              but are not the same image. Exact matches are copies of the same image found online.
+            </p>
+          )}
         </>
       )}
 

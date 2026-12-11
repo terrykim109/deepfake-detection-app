@@ -21,7 +21,7 @@ from analysis_tracking import (
 )
 from config import PUBLIC_BASE_URL
 from detection import DetectionError, get_detector
-from forensics import run_forensics
+from forensics import run_forensics, summarize_forensics
 from helpers import generate_id, log_event, now_iso
 from lens_hosting import publish_for_scrappa
 from reverse_search import reverse_image_search
@@ -69,7 +69,9 @@ async def analysis_dashboard(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not load your dashboard right now. Please try again.",
         ) from exc
-    return summarize_user_analyses(records, recent_limit=limit)
+    return summarize_user_analyses(
+        records, recent_limit=limit, include_forensics_summary=False
+    )
 
 
 @router.get("/analysis/history")
@@ -283,6 +285,18 @@ async def run_analysis(
     search_ok = online_search.get("status") in {"ok", "empty"}
     forensics_ok = bool(forensics_out)
 
+    # Persistable summaries: counts come from the already-normalized search
+    # payload (total = exact + visual; related kept separate) and forensics
+    # scalars are whitelisted by summarize_forensics() (no EXIF/heatmaps).
+    reverse_search_summary = {
+        "status": online_search.get("status"),
+        "totalCount": online_search.get("total_count"),
+        "exactCount": online_search.get("exact_count"),
+        "visualCount": online_search.get("visual_count"),
+        "relatedCount": online_search.get("related_count"),
+    }
+    forensics_summary = summarize_forensics(forensics_out, file_size=len(data))
+
     if not detection_ok and not search_ok and not forensics_ok:
         complete_analysis_request(
             request_id,
@@ -291,6 +305,8 @@ async def run_analysis(
             reverse_search_status=online_search.get("status"),
             forensics_status="ok" if forensics_ok else "failed",
             diagnostic_error=detection_out.get("diagnostic"),
+            reverse_search_summary=reverse_search_summary,
+            forensics_summary=forensics_summary,
         )
         try:
             log_event(
@@ -345,6 +361,8 @@ async def run_analysis(
             verdict=detection.verdict,
             verdict_label=detection.verdict_label,
             summary=detection.summary,
+            reverse_search_summary=reverse_search_summary,
+            forensics_summary=forensics_summary,
         )
         result_payload = {
             "id": result_id,
@@ -385,6 +403,8 @@ async def run_analysis(
             reverse_search_status=online_search.get("status"),
             forensics_status="ok" if forensics_ok else "failed",
             diagnostic_error=detection_out.get("diagnostic"),
+            reverse_search_summary=reverse_search_summary,
+            forensics_summary=forensics_summary,
         )
         try:
             log_event(

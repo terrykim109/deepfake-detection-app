@@ -14,7 +14,10 @@ ONLINE_SEARCH_DISCLAIMER = (
     "They do not establish whether an image is authentic, original, or free of manipulation."
 )
 
-_MAX_RESULTS = 20
+# Combined exact+visual results retained for display (exact matches take
+# priority). Counts below are computed before this cap so they reflect what
+# the provider returned, not just what was retained.
+_MAX_RESULTS = 50
 _GOOGLE_SEARCH_LANDING_PATHS = {"/webhp", "/search", "/imghp"}
 
 
@@ -179,11 +182,18 @@ async def reverse_image_search(image_url: str) -> dict[str, Any]:
         seen.add(key_link)
         unique.append(row)
 
-    unique = unique[:_MAX_RESULTS]
+    # Counts come from the full de-duped list (provider-accurate); only the
+    # retained/displayed list is capped.
     exact_count = sum(1 for r in unique if r["match_type"] == "exact")
     visual_count = sum(1 for r in unique if r["match_type"] == "visual")
-    related_count = min(len(related_links), _MAX_RESULTS)
+    related_count = len(related_links)
     total = exact_count + visual_count
+    retained = unique[:_MAX_RESULTS]
+    print(
+        f"[reverse_search] provider exact={len(exact_raw)} visual={len(visual_raw)} "
+        f"related={len(related_raw)} retained={len(retained)}/{_MAX_RESULTS} "
+        f"(exact={exact_count} visual={visual_count} related={related_count})"
+    )
 
     if total == 0:
         return _empty_payload(status="empty", related_count=related_count)
@@ -194,7 +204,7 @@ async def reverse_image_search(image_url: str) -> dict[str, Any]:
         "exact_count": exact_count,
         "visual_count": visual_count,
         "related_count": related_count,
-        "results": unique,
+        "results": retained,
         "error": None,
         "disclaimer": ONLINE_SEARCH_DISCLAIMER,
     }

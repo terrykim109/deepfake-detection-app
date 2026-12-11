@@ -397,3 +397,196 @@ def test_complete_analysis_request_persists_classification_metadata():
     assert saved["verdict"] == "fake"
     assert saved["verdictLabel"] == "Likely manipulated"
     assert saved["summary"] == "Test summary."
+
+
+def test_complete_analysis_request_persists_reverse_and_forensics_summaries_safely():
+    import json
+
+    analysis_tracking.complete_analysis_request(
+        "A_SUMMARY",
+        status="success",
+        confidence=70,
+        provider="openrouter",
+        result_id="R_SUMMARY",
+        file_name="pic.jpg",
+        verdict="warn",
+        verdict_label="Possible manipulation",
+        summary="Mixed signals.",
+        reverse_search_summary={
+            "status": "ok",
+            "totalCount": 7,
+            "exactCount": 2,
+            "visualCount": 5,
+            "relatedCount": 3,
+        },
+        forensics_summary={
+            "metadata": {
+                "available": True,
+                "format": "JPEG",
+                "width": 800,
+                "height": 600,
+                "mode": "RGB",
+                "fileSize": 12345,
+                "hasExif": True,
+                "hasGps": True,
+                # Unsafe fields that must never survive normalization:
+                "exif": {"GPSLatitude": "51.5, -0.12", "Software": "SecretSoft"},
+                "software": "SecretSoft",
+                "camera_model": "SecretCam",
+                "date_taken": "2026-01-01",
+            },
+            "ela": {
+                "available": True,
+                "meanError": 1.5,
+                "maxError": 42.0,
+                "jpegQuality": 90,
+                "outlierBlockCount": 4,
+                "totalBlockCount": 1875,
+                "image_base64": "data:image/png;base64,SECRET",
+            },
+            "noise": {"available": False},
+            "edges": {
+                "available": True,
+                "meanEdgeDensity": 9.25,
+                "stdEdgeDensity": 3.5,
+                "maxEdgeDensity": 99.0,
+                "outlierBlockCount": 1,
+                "totalBlockCount": 1875,
+            },
+            "c2pa": {"found": True, "claimGenerator": "Some Generator 1.0"},
+        },
+    )
+    saved = _FAKE_DB.collection("analysis_requests")._by_id["A_SUMMARY"]
+
+    assert saved["reverseSearchSummary"] == {
+        "status": "ok",
+        "totalCount": 7,
+        "exactCount": 2,
+        "visualCount": 5,
+        "relatedCount": 3,
+    }
+    forensics = saved["forensicsSummary"]
+    assert forensics["metadata"] == {
+        "available": True,
+        "format": "JPEG",
+        "width": 800,
+        "height": 600,
+        "mode": "RGB",
+        "fileSize": 12345,
+        "hasExif": True,
+        "hasGps": True,
+    }
+    assert forensics["ela"]["meanError"] == 1.5
+    assert forensics["ela"]["outlierBlockCount"] == 4
+    assert forensics["noise"] == {
+        "available": False,
+        "meanBlockVariance": None,
+        "stdBlockVariance": None,
+        "outlierBlockCount": None,
+        "totalBlockCount": None,
+    }
+    assert forensics["edges"]["maxEdgeDensity"] == 99.0
+    assert forensics["c2pa"] == {"available": None, "found": True, "claimGenerator": "Some Generator 1.0"}
+
+    blob = json.dumps(saved)
+    for forbidden in ("SECRET", "SecretSoft", "SecretCam", "GPSLatitude", "image_base64", "2026-01-01"):
+        assert forbidden not in blob
+
+
+def test_complete_analysis_request_clamps_reverse_search_counts():
+    analysis_tracking.complete_analysis_request(
+        "A_CLAMP",
+        status="success",
+        reverse_search_summary={
+            "status": "ok",
+            "total_count": -5,
+            "exact_count": 999999999,
+            "visual_count": "not-a-number",
+            "related_count": 4,
+        },
+    )
+    saved = _FAKE_DB.collection("analysis_requests")._by_id["A_CLAMP"]
+    summary = saved["reverseSearchSummary"]
+    assert summary["totalCount"] == 0
+    assert summary["exactCount"] == 1_000_000
+    assert summary["visualCount"] == 0
+    assert summary["relatedCount"] == 4
+    assert "forensicsSummary" not in saved
+
+
+def test_history_returns_summaries_and_old_records_stay_valid():
+    _FAKE_DB.collection("analysis_requests").document("A_HIST_SUM").set(
+        {
+            "requestId": "A_HIST_SUM",
+            "resultId": "R_HIST_SUM",
+            "userId": "user-summary",
+            "status": "success",
+            "fileName": "summary.jpg",
+            "verdict": "real",
+            "verdictLabel": "No manipulation detected",
+            "confidence": 10,
+            "summary": "No strong indicators.",
+            "createdAt": "2026-03-10T10:00:00+00:00",
+            "completedAt": "2026-03-10T10:00:10+00:00",
+            "reverseSearchSummary": {
+                "status": "empty",
+                "totalCount": 0,
+                "exactCount": 0,
+                "visualCount": 0,
+                "relatedCount": 2,
+            },
+            "forensicsSummary": {
+                "metadata": {
+                    "available": True, "format": "PNG", "width": 10, "height": 20,
+                    "mode": "RGBA", "fileSize": 999, "hasExif": False, "hasGps": False,
+                },
+                "ela": {"available": False, "meanError": None, "maxError": None,
+                        "jpegQuality": None, "outlierBlockCount": None, "totalBlockCount": None},
+                "noise": {"available": False, "meanBlockVariance": None,
+                          "stdBlockVariance": None, "outlierBlockCount": None, "totalBlockCount": None},
+                "edges": {"available": False, "meanEdgeDensity": None, "stdEdgeDensity": None,
+                          "maxEdgeDensity": None, "outlierBlockCount": None, "totalBlockCount": None},
+                "c2pa": {"available": True, "found": False, "claimGenerator": None},
+            },
+        }
+    )
+    app.dependency_overrides[get_current_user] = lambda: {
+        "uid": "user-summary",
+        "claims": {},
+    }
+    try:
+        history_response = client.get("/api/analysis/history")
+        dashboard_response = client.get("/api/analysis/dashboard")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert history_response.status_code == 200
+    [item] = history_response.json()
+    assert item["reverseSearchSummary"]["status"] == "empty"
+    assert item["reverseSearchSummary"]["relatedCount"] == 2
+    assert item["forensicsSummary"]["metadata"]["width"] == 10
+    assert item["forensicsSummary"]["c2pa"] == {
+        "available": True,
+        "found": False,
+        "claimGenerator": None,
+    }
+
+    # Dashboard shares the summarizer but must not carry detailed forensics.
+    [recent] = dashboard_response.json()["recentAnalyses"]
+    assert recent["reverseSearchSummary"]["totalCount"] == 0
+    assert "forensicsSummary" not in recent
+
+
+def test_history_summaries_are_none_for_legacy_records_without_them():
+    app.dependency_overrides[get_current_user] = lambda: {
+        "uid": "user-a",
+        "claims": {},
+    }
+    try:
+        response = client.get("/api/analysis/history")
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 200
+    legacy = [item for item in response.json() if item["requestId"] == "A1"]
+    assert legacy and legacy[0]["reverseSearchSummary"] is None
+    assert legacy[0]["forensicsSummary"] is None
