@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn to inspect images</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#111a26;color:#eef3f8;font:1rem/1.5 system-ui,sans-serif}
+main {max-width:980px;margin:auto;padding:24px 16px}
+h1,h2,p {margin:0 0 10px}
+nav,.actions {display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+button {font:inherit;padding:8px 13px;border:1px solid #6e879d;border-radius:8px;background:#202f40;color:inherit;cursor:pointer}
+button[aria-pressed=true],#next {background:#86ded6;color:#10242a}
+button:focus-visible {outline:3px solid white;outline-offset:3px}
+.pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pair:not(.compare) {grid-template-columns:minmax(0,540px)}
+.pair:not(.compare) figure:first-child {display:none}
+figure {margin:0;min-width:0}
+figcaption {margin-bottom:5px;font-weight:650}
+.frame {position:relative;overflow:hidden;border-radius:8px;background:#090e14}
+img {display:block;width:100%;transition:transform 650ms ease,transform-origin 650ms ease}
+.frame.zoom img {transform:scale(2.6)}
+.frame .comparison-overlay {position:absolute;inset:0;height:100%;object-fit:fill;pointer-events:none;transition:none}
+.comparison-overlay[hidden] {display:none}
+.frame.zoom::after {content:'';position:absolute;left:var(--x);top:var(--y);width:24px;height:24px;border:2px solid #86ded6;border-radius:100%;box-shadow:0 0 0 2px #10242a;transform:translate(-50%,-50%);pointer-events:none}
+article {padding:14px;margin-top:12px;background:#1b2939;border-radius:8px}
+a {color:#a8e7df}
+li {margin-bottom:6px}
+@media(prefers-reduced-motion:reduce) {img {transition:none}}
+</style>
+<main>
+<h1>Can you trust this image?</h1>
+<p>Choose a category and inspect one photo. Each clue shows where to zoom, what could make a detail suspicious, and how to check it.</p>
+<nav aria-label="Lesson categories"></nav>
+<div class="pair">
+  <figure><figcaption>Original photo</figcaption><div class="frame"><img alt=""></div></figure>
+  <figure><figcaption>Practice photo</figcaption><div class="frame"><img alt=""></div></figure>
+</div>
+<div class="actions">
+  <button type="button" id="reset">Reset view</button>
+  <button type="button" id="next">Reveal first clue</button>
+  <button type="button" id="compare" aria-pressed="false" hidden>Reveal original</button>
+  <button type="button" id="animate" disabled>Animate comparison</button>
+  <span id="animation-status" role="status"></span>
+</div>
+<article id="clue" aria-live="polite">
+  <h2 id="heading"></h2><p id="detail"></p>
+  <p id="decision"></p>
+  <p><a id="source" hidden></a></p>
+  <details id="category-guide">
+    <summary>More checks for this category</summary>
+    <ul id="category-checks"></ul>
+  </details>
+</article>
+<details>
+  <summary>How to verify an unfamiliar image</summary>
+  <ol id="verification-checks"></ol>
+</details>
+</main>
+<script src="content.js"></script>
+<script>
+const nav = document.querySelector('nav');
+const images = [...document.querySelectorAll('.frame img')];
+const next = document.getElementById('next');
+const reset = document.getElementById('reset');
+const compare = document.getElementById('compare');
+const pair = document.querySelector('.pair');
+const animate = document.getElementById('animate');
+const animationStatus = document.getElementById('animation-status');
+const overlay = document.createElement('img');
+overlay.className = 'comparison-overlay';
+overlay.alt = '';
+overlay.hidden = true;
+images[1].after(overlay);
+let replayTimer;
+
+function stopReplay() {
+  window.clearInterval(replayTimer);
+  replayTimer = undefined;
+  overlay.hidden = true;
+  animate.textContent = 'Animate comparison';
+  animationStatus.textContent = '';
+}
+
+animate.addEventListener('click', () => {
+  if (replayTimer !== undefined) {
+    stopReplay();
+    compare.hidden = false;
+    return;
+  }
+  const clue = lessons[category].clues[step];
+  const [originalX, originalY] = clue[1];
+  const [editedX, editedY] = clue[2];
+  overlay.src = lessons[category].pictures[0];
+  overlay.style.transformOrigin = editedX + '% ' + editedY + '%';
+  overlay.style.transform = `translate(${(editedX - originalX) * 2.6}%, ${(editedY - originalY) * 2.6}%) scale(2.6)`;
+  animate.textContent = 'Stop comparison';
+  let switches = 0;
+  replayTimer = window.setInterval(() => {
+    if (switches === 6) {
+      stopReplay();
+      compare.hidden = false;
+      return;
+    }
+    overlay.hidden = switches % 2 !== 0;
+    animationStatus.textContent = overlay.hidden ? 'Showing AI edit' : 'Showing original';
+    switches += 1;
+  }, 900);
+});
+let category = 0;
+let step = -1;
+function render() {
+  stopReplay();
+  const lesson = lessons[category];
+  const clue = lesson.clues[step];
+  [...nav.children].forEach((button,index) => button.setAttribute('aria-pressed',String(index === category)));
+  images.forEach((img,index) => {
+    if (img.getAttribute('src') !== lesson.pictures[index]) img.src = lesson.pictures[index];
+    img.alt = lesson.subject;
+    const [x,y] = clue ? clue[index + 1] : [50,50];
+    img.style.transformOrigin = x + '% ' + y + '%';
+    const frame = img.parentElement;
+    frame.style.setProperty('--x',x + '%');
+    frame.style.setProperty('--y',y + '%');
+    frame.classList.toggle('zoom',Boolean(clue));
+  });
+  const generalTitles = {
+    'Hair over the shoulder': 'Hair edges and overlaps',
+    'Forehead tufts': 'Repeated fur patterns',
+    'Rim beside the vegetables': 'Repeating patterns on objects',
+    'Food edges': 'Boundaries between objects'
+  };
+  document.getElementById('heading').textContent = clue ? `Clue ${step + 1} of ${lesson.clues.length} · ${generalTitles[clue[0]] ?? clue[0]}` : lesson.name;
+  document.getElementById('detail').textContent = clue ? inspection[category][step] : 'Start with the full photo, then reveal the first clue.';
+  const [decision, sourceId] = (clue && lessonNotes[category][step]) || ['', null];
+  const reference = sourceLinks[sourceId];
+  document.getElementById('decision').textContent = decision;
+  const source = document.getElementById('source');
+  source.hidden = !reference;
+  if (reference) {
+    source.textContent = reference[0];
+    source.href = reference[1];
+  } else {
+    source.removeAttribute('href');
+    source.textContent = '';
+  }
+  next.textContent = !clue ? 'Reveal first clue' : step + 1 < lesson.clues.length ? 'Next clue' : 'Replay lesson';
+  reset.disabled = !clue;
+  animate.disabled = !clue;
+  const checks = lesson.clues.slice(-3).map(([title], index) => {
+    const description = inspection[category][lesson.clues.length - 3 + index];
+    const item = document.createElement('li');
+    const label = document.createElement('strong');
+    label.textContent = title + ' ';
+    item.append(label, description);
+    return item;
+  });
+  document.getElementById('category-checks').replaceChildren(...checks);
+}
+lessons.forEach((lesson,index) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = lesson.name;
+  button.addEventListener('click',() => {
+    category = index;
+    step = -1;
+    compare.hidden = true;
+    document.getElementById('category-guide').open = false;
+    setComparison(false);
+    render();
+  });
+  nav.append(button);
+});
+function setComparison(visible) {
+  pair.classList.toggle('compare', visible);
+  compare.setAttribute('aria-pressed', String(visible));
+  compare.textContent = visible ? 'Hide original' : 'Reveal original';
+}
+compare.addEventListener('click', () => {
+  setComparison(!pair.classList.contains('compare'));
+  render();
+});
+next.addEventListener('click',() => {step = step + 1 < lessons[category].clues.length ? step + 1 : -1; render();});
+reset.addEventListener('click',() => {step = -1; render(); next.focus();});
+for (const [instruction, reference] of verificationChecks) {
+  const item = document.createElement('li');
+  item.textContent = instruction;
+  if (reference) {
+    const link = document.createElement('a');
+    link.textContent = reference[0];
+    link.href = reference[1];
+    item.append(' ', link);
+  }
+  document.getElementById('verification-checks').append(item);
+}
+render();
+</script>
+</html>

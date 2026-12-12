@@ -16,13 +16,15 @@ export const Logo: React.FC<{ to?: string }> = ({ to = '/' }) => (
 const HOME_PATHS = ['/home']
 const ANALYZE_PATHS = ['/upload', '/results']
 const HISTORY_PATHS = ['/history', '/result/']
-const LEARN_PATHS = ['/learn']
+const LEARN_PATHS = ['/learn', '/spot-the-difference']
 const ABOUT_PATHS = ['/about-us']
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { isAdmin } = useAppState()
+  const [learnOpen, setLearnOpen] = React.useState(false)
+  const learnButton = React.useRef<HTMLButtonElement>(null)
 
   const homeActive = HOME_PATHS.some((p) => pathname.startsWith(p))
   const analyzeActive = ANALYZE_PATHS.some((p) => pathname.startsWith(p))
@@ -66,14 +68,44 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         >
           History
         </button>
-        <button
-          type="button"
-          className="nav-tab"
-          aria-current={learnActive ? 'page' : undefined}
-          onClick={() => navigate('/learn')}
+        <div
+          className="learn-nav"
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'mouse') setLearnOpen(true)
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement)) setLearnOpen(false)
+          }}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setLearnOpen(false)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && learnOpen) {
+              setLearnOpen(false)
+              learnButton.current?.focus()
+            }
+          }}
         >
-          Learn
-        </button>
+          <button
+            ref={learnButton}
+            type="button"
+            className="nav-tab"
+            aria-current={learnActive ? 'page' : undefined}
+            aria-expanded={learnOpen}
+            aria-controls="learn-nav-links"
+            onClick={(event) => setLearnOpen(event.detail > 0 && window.matchMedia('(hover: hover)').matches ? true : !learnOpen)}
+          >
+            Learn <span aria-hidden="true">▾</span>
+          </button>
+          <div id="learn-nav-links" className="learn-nav__links" hidden={!learnOpen}>
+            <Link to="/spot-the-difference" aria-current={pathname === '/spot-the-difference' ? 'page' : undefined} onClick={() => setLearnOpen(false)}>
+              Spot the Difference
+            </Link>
+            <Link to="/learn" aria-current={pathname === '/learn' ? 'page' : undefined} onClick={() => setLearnOpen(false)}>
+              Sample Forensics
+            </Link>
+          </div>
+        </div>
         <button
           type="button"
           className="nav-tab"

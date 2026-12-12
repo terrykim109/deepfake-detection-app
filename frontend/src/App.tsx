@@ -15,6 +15,7 @@ import { History } from './pages/History'
 import { Results } from './pages/Results'
 import { ResultDetail } from './pages/ResultDetail'
 import { Learn } from './pages/Learn'
+import { SpotTheDifference } from './pages/SpotTheDifference'
 import { AppAbout } from './pages/AppAbout'
 import { StyleGuide } from './pages/StyleGuide'
 import { Admin } from './pages/Admin'
@@ -66,6 +67,7 @@ const AppRoutes: React.FC = () => (
     <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
     <Route path="/result/:id" element={<RequireAuth><ResultDetail /></RequireAuth>} />
     <Route path="/learn" element={<RequireAuth><Learn /></RequireAuth>} />
+    <Route path="/spot-the-difference" element={<RequireAuth><SpotTheDifference /></RequireAuth>} />
     <Route path="/about-us" element={<RequireAuth><AppAbout /></RequireAuth>} />
     <Route
       path="/dashboard"
