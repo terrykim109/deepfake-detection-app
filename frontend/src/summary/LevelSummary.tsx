@@ -66,6 +66,17 @@ const glossaryPattern = GLOSSARY
   .join('|')
 const glossaryMatcher = new RegExp(`(${glossaryPattern})`, 'gi')
 
+const SUMMARY_HEADINGS = /(?:^|\s+)(FINDINGS|CONFIDENCE SCORE|REASONS FOR RESULT|FORENSICS OVERVIEW|BOTTOM LINE|AI DETECTION|SUPPORTING OR CONFLICTING EVIDENCE|FORENSICS FINDINGS|OVERALL INTERPRETATION|DETAILED FORENSIC INTERPRETATION|CROSS-METHOD ANALYSIS|TECHNICAL LIMITATIONS|FINAL SUMMARY):[ \t]*/g
+
+function summarySections(summary: string) {
+  const [intro, ...parts] = summary.split(SUMMARY_HEADINGS)
+  const sections = intro.trim() ? [{ heading: '', body: intro.trim() }] : []
+  for (let index = 0; index < parts.length; index += 2) {
+    sections.push({ heading: parts[index], body: parts[index + 1].trim() })
+  }
+  return sections
+}
+
 function SummaryWithGlossary({ summary, level }: { summary: string; level: SummaryLevel }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -143,8 +154,11 @@ function SummaryWithGlossary({ summary, level }: { summary: string; level: Summa
 
   return (
     <div ref={rootRef}>
-      {summary.split(/\n\s*\n/).filter(Boolean).map((paragraph, index) => (
-        <p key={index}>{renderGlossaryText(paragraph, index)}</p>
+      {summarySections(summary).map(({ heading, body }, index) => (
+        <div className="level-summary__section" key={index}>
+          {heading && <h3>{heading}</h3>}
+          {body && <p>{renderGlossaryText(body, index)}</p>}
+        </div>
       ))}
     </div>
   )
@@ -179,7 +193,9 @@ export function LevelSummary({ result, previewUrl }: Props) {
   const copySummary = async () => {
     if (!summary) return
     try {
-      await navigator.clipboard.writeText(summary)
+      await navigator.clipboard.writeText(summarySections(summary)
+        .map(({ heading, body }) => heading ? `${heading}:\n${body}` : body)
+        .join('\n\n'))
       setCopyStatus('copied')
       window.setTimeout(() => setCopyStatus('idle'), 2000)
     } catch {
