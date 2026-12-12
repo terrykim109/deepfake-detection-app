@@ -3,6 +3,9 @@ import json
 import logging
 import os
 import re
+import time
+from collections import deque
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
@@ -18,11 +21,73 @@ from firebase_config import db
 
 router = APIRouter(tags=["level-summary"])
 logger = logging.getLogger(__name__)
+SUMMARY_RULES_VERSION = "2026-12-11-r17"
+# Printed once when the module loads so you can tell which copy of the code uvicorn is running.
+logger.warning("Summary module loaded, rules version %s (%s)", SUMMARY_RULES_VERSION, __file__)
 _background_refunds: set[asyncio.Task] = set()
 
+# Groq's on-demand limit for gpt-oss-120b is 8,000 tokens per minute across the whole
+# organisation. Each summary costs roughly 2,500 prompt tokens, so three levels requested
+# back-to-back (or one retry) used to trip a 429. This gate spaces requests so the
+# estimated tokens in any rolling minute stay under a budget, and waits instead of failing.
+_TPM_BUDGET = int(os.getenv("SUMMARY_TPM_BUDGET", "6800"))
+_MAX_GATE_WAIT_SECONDS = float(os.getenv("SUMMARY_MAX_GATE_WAIT", "65"))
+_KEEPALIVE_SECONDS = 10.0
+_MAX_429_WAIT_SECONDS = 65.0
+_token_log: deque = deque()
+_gate_lock = asyncio.Lock()
+_MAX_OUTPUT_TOKENS = {"beginner": 1300, "intermediate": 1600, "technical": 2000}
+
+
+def _estimate_request_tokens(payload: dict) -> int:
+    prompt_chars = sum(len(message["content"]) for message in payload["messages"])
+    # Replies usually use about 60% of the cap, so reserve that rather than the full cap.
+    return prompt_chars // 4 + int(payload["max_completion_tokens"] * 0.6)
+
+
+async def _wait_for_token_budget(tokens: int) -> None:
+    async with _gate_lock:
+        waited = 0.0
+        while True:
+            now = time.monotonic()
+            while _token_log and now - _token_log[0][0] >= 60:
+                _token_log.popleft()
+            used = sum(count for _, count in _token_log)
+            if not _token_log or used + tokens <= _TPM_BUDGET:
+                break
+            # Wait only until enough earlier requests have aged out of the minute.
+            freed, release_at = 0, _token_log[0][0]
+            for stamp, count in _token_log:
+                freed += count
+                release_at = stamp
+                if used - freed + tokens <= _TPM_BUDGET:
+                    break
+            pause = max(0.0, 60 - (now - release_at)) + 0.2
+            if waited + pause > _MAX_GATE_WAIT_SECONDS:
+                break  # go ahead; a 429 is handled by the backoff below
+            await asyncio.sleep(pause)
+            waited += pause
+        _token_log.append((time.monotonic(), tokens))
+
+
+def _retry_after_seconds(headers, body: str) -> float | None:
+    try:
+        value = headers.get("retry-after") if headers else None
+        if value is not None:
+            return float(value)
+    except (TypeError, ValueError):
+        pass
+    ms = re.search(r"try again in ([\d.]+)ms", body)
+    if ms:
+        return float(ms.group(1)) / 1000
+    match = re.search(r"try again in (?:(\d+)m)?\s*([\d.]+)s", body)
+    if match:
+        return int(match.group(1) or 0) * 60 + float(match.group(2))
+    return None
+
 LEVEL_STYLES = {
-    "beginner": "Write for a reader with no image-forensics background, using short sentences and familiar everyday words. Structure the answer as exactly these five headings in this order, each on its own line in capital letters followed by a colon: FINDINGS, CONFIDENCE SCORE, REASONS FOR RESULT, FORENSICS OVERVIEW, BOTTOM LINE. Put only one or two short sentences under each heading. Use these plain names consistently: automated check, file information, compression check, pixel-noise check, small patches, and origin information. Do not use abbreviations, names of internal forensic methods, statistical terminology, implementation details, formal scientific wording, or technical explanations of why a file check is limited. Never describe a statistical rule. Do not copy intensity words from detector text. Convert them into a neutral sentence beginning with 'The automated check noticed'. Do not mention a simulated detector; the page already explains it. Mention each available check at most once. Under FINDINGS, state only the displayed automated-check label. Under CONFIDENCE SCORE, give the detector score as N out of 100 when available and explain that the score is not proof. If a patch count is useful, report it here and only here as 'N of M small patches differed from the average patch.' Under REASONS FOR RESULT, describe only visible cues explicitly reported by the detector, using concrete everyday descriptions; if none were reported, say that no specific visual reason was available. Under FORENSICS OVERVIEW, do not include any measurements, numbers, method names, comparison terminology, or reasons for a check's limitation. State the file type if useful, state that the file checks cannot verify the automated result, and describe a negative origin-information search only as 'The basic file search did not detect origin information.' Do not mention the pixel-noise check again in this section. Under BOTTOM LINE, write one simple sentence: say that the automated result may be useful for deciding what to verify, but it does not prove whether the image was edited or AI-generated.",
-    "intermediate": "For someone familiar with image forensics, structure the answer as exactly these four headings in this order, each on its own line in capital letters followed by a colon, with one short paragraph underneath: AI DETECTION, SUPPORTING OR CONFLICTING EVIDENCE, FORENSICS FINDINGS, OVERALL INTERPRETATION. Quote relevant numeric values exactly, explain technical terms briefly, and focus on what each result means in practice rather than implementation details or formulas. Under AI DETECTION, state the detector's label and its exact confidence score when a real detector result is available; if the detector is simulated or failed, say at most that no automated classification was used. Under SUPPORTING OR CONFLICTING EVIDENCE, describe only forensic results that explicitly support or conflict with the detector result; if none do, explain naturally that the checks cannot confirm or refute it. Under FORENSICS FINDINGS, explain each useful check's measured value and practical limitation, omitting any check with nothing useful to report instead of padding it; never give JPEG format as the reason ELA is weak for a JPEG, the limitation is the missing baseline. Under OVERALL INTERPRETATION, state plainly whether the available analyses tell a consistent story or disagree, without resolving a disagreement by inventing facts. Do not imply inconclusive checks favor either manipulation or authenticity. State each finding once and do not recap.",
+    "beginner": "Write for a reader with no image-forensics background, using short sentences and familiar everyday words. Structure the answer as exactly these five headings in this order, each on its own line in capital letters followed by a colon: FINDINGS, CONFIDENCE SCORE, REASONS FOR RESULT, FORENSICS OVERVIEW, BOTTOM LINE. Put only one or two short sentences under each heading. Use these plain names consistently: automated check and file checks. Do not use abbreviations, names of internal forensic methods, statistical terminology, implementation details, formal scientific wording, or technical explanations of why a file check is limited. Never describe a statistical rule. Do not copy intensity words from detector text. Convert them into a neutral sentence beginning with 'The automated check noticed'. Do not mention a simulated detector; the page already explains it. Under FINDINGS, state only the displayed automated-check label. Under CONFIDENCE SCORE, give the detector score as N out of 100 when available and explain that the score is not proof. Under REASONS FOR RESULT, write one short sentence saying the automated check pointed out places to look at closely, without describing them because the page lists them separately; if none were reported, say that no specific visual reason was available. Under FORENSICS OVERVIEW, write one short sentence saying that the file checks cannot verify the automated result. Do not mention the file type, any measurement, number, method name, or reason a check is limited. Mention origin information only if the data says it was detected, and then say plainly that the file carries a record of where it came from. Under BOTTOM LINE, write one simple sentence: say that the automated result may be useful for deciding what to verify, but it does not prove whether the image was edited or AI-generated.",
+    "intermediate": "For someone familiar with image forensics, structure the answer as exactly these four headings in this order, each on its own line in capital letters followed by a colon, with one short paragraph underneath: AI DETECTION, SUPPORTING OR CONFLICTING EVIDENCE, FORENSICS FINDINGS, OVERALL INTERPRETATION. Quote relevant numeric values exactly, explain technical terms briefly, and focus on what each result means in practice rather than implementation details or formulas. Under AI DETECTION, state the detector's label and its exact confidence score when a real detector result is available; if the detector is simulated or failed, say at most that no automated classification was used. Under SUPPORTING OR CONFLICTING EVIDENCE, describe only forensic results that explicitly support or conflict with the detector result; if none do, explain naturally that the checks cannot confirm or refute it. Under FORENSICS FINDINGS, explain each useful check's measured value and practical limitation, omitting any check with nothing useful to report instead of padding it; never give JPEG format as the reason ELA is weak for a JPEG, the limitation is the missing baseline. Under OVERALL INTERPRETATION, if the forensic checks are inconclusive say that they neither support nor contradict the detector result; say the analyses agree or disagree only when two actual findings do, and never resolve a disagreement by inventing facts. Do not imply inconclusive checks favor either manipulation or authenticity. State each finding once and do not recap.",
     "technical": "For an analyst, structure the answer as exactly these four headings in this order, each on its own line in capital letters followed by a colon, with one or more sentences underneath: DETAILED FORENSIC INTERPRETATION, CROSS-METHOD ANALYSIS, TECHNICAL LIMITATIONS, FINAL SUMMARY. Give exact available values for each available check. Under DETAILED FORENSIC INTERPRETATION, state the detector's classification label and exact confidence score when a real detector result is available, saying at most that no detector result was used if it is simulated or failed, then give at least one sentence on the method and limitation of each available forensic check: for ELA, that it compares the image with a JPEG re-save; for noise, that it measures Laplacian variance in image blocks and applies the stated cutoff; for the origin-information search, only the file-information fields actually present. Report only camera, software, or capture fields explicitly included in the input; do not discuss unlisted fields. Under CROSS-METHOD ANALYSIS, state whether the available findings agree or conflict and, if they conflict, describe what could explain the disagreement without resolving it by inventing facts; if only one method produced a usable result, say there is nothing to cross-check instead of inventing a comparison. Under TECHNICAL LIMITATIONS, name only the specific limitations that apply to the checks actually run, such as a missing comparison baseline, sensitivity to compression or resizing, or metadata loss; never invent a limitation for a check that was not run. Under FINAL SUMMARY, state only the conclusions the available evidence technically supports and say plainly what remains unverified. State each finding once and do not recap.",
 }
 
@@ -69,7 +134,9 @@ conclusion of its own.
 When a detector cue mentions blockiness, pixelation, banding, blur, compression, or resizing,
 state that the cue can also result from heavy compression or resizing and cannot by itself
 separate editing from compression.
-What you cannot say: Do not claim to have inspected the image, invent measurements, methods,
+What you cannot say: Never describe how the detector works or what it evaluates; report only its
+label, score and listed findings. Never say a camera, software or metadata field was absent.
+Do not claim to have inspected the image, invent measurements, methods,
 or model reasoning, recompute the verdict or score, or reveal API or implementation details.
 Never explain why a check was run. Never mention a check or field absent from the evidence,
 including camera, software, or capture fields not reported. Do not refer to 'the detector note', 'the data',
@@ -289,15 +356,12 @@ def _forensics_prompt_evidence(
         return {
             "file_information": {
                 "available": forensics.metadata.available,
-                "format": forensics.metadata.format,
             },
             "compression_check": {
                 "available": forensics.ela.available,
             },
             "pixel_noise_check": {
                 "available": forensics.noise.available,
-                "different_patch_count": forensics.noise.outlier_block_count,
-                "total_patch_count": forensics.noise.total_blocks,
             },
             "origin_information_check": {
                 "detected": forensics.c2pa.found,
@@ -338,6 +402,21 @@ def _has_compression_like_cue(detector: DetectorEvidence) -> bool:
         "blockiness", "blocky", "pixelation", "pixelated", "banding", "blur",
         "blurry", "compression", "compressed", "resizing", "resized",
     ))
+
+
+def _has_compression_caveat(text: str) -> bool:
+    """One sentence must link the visual cue to compression or resizing, in plain words."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text.lower()):
+        if (
+            re.search(r"compress|resiz|shrink|re-?sav|downsiz|low[- ]quality", sentence)
+            and re.search(
+                r"can also|could also|may also|might also|can result|can come|can be caused|"
+                r"cannot|can't|can not|does not|do not|not by itself|alone|on its own",
+                sentence,
+            )
+        ):
+            return True
+    return False
 
 
 _OUTPUT_PHRASE_BANS = (
@@ -384,6 +463,26 @@ def _grades_forensic_measurement(text: str) -> bool:
     ))
 
 
+# Wording the page can never stand behind. The validator flags them, and _drop_known_slips
+# removes the sentence outright, because asking the model to rewrite has not reliably fixed them.
+_RE_ABSENT_FIELDS = re.compile(
+    r"\b(?:not include|lacks?|without|missing|no)\W+(?:\w+\W+){0,3}(?:camera|software)\b|"
+    r"\bno (?:other |additional |further )?(?:metadata|camera|software)\b|"
+    r"\b(?:camera|software) (?:or (?:camera|software) )?(?:tags|fields|information) (?:were|was|are|is) (?:not )?(?:present|reported|found)"
+)
+_RE_ALIGNS = re.compile(r"\baligns? with the (?:forensic|detector|automated)|\bcorroborat")
+_RE_NO_REVEAL = re.compile(
+    r"\b(?:did|does|do) not (?:reveal|show) (?:any |obvious |clear |signs|evidence|indications)|"
+    r"\bfound no signs? of\b|\bno obvious (?:signs|indications)"
+)
+_RE_JPEG_WEAK = re.compile(
+    r"\bjpeg (?:format )?(?:means|makes|is why)\b[^.]{0,60}\b(?:less|not) (?:informative|meaningful|reliable)"
+)
+_RE_EMBEDDED = re.compile(r"\bno embedded\b|\bembedded (?:content|credentials|provenance|manifest)")
+_RE_CONSISTENT = re.compile(r"\b(?:broadly |generally |largely )?consistent with the detector")
+_RE_CHECKS_PERFORMED = re.compile(r"\bchecks?\b[^.]{0,200}\b(?:was|were) (?:performed|run)\b")
+
+
 def _summary_violations(
     text: str,
     level: str,
@@ -423,11 +522,7 @@ def _summary_violations(
         "able to run", "completed its analysis", "detector completed", "detector was able",
     )):
         violations.append("mentions detector completion even though only failures need status wording")
-    if compression_cue and not (
-        ("compression" in normalized or "resizing" in normalized)
-        and any(word in normalized for word in ("cannot", "can't", "does not"))
-        and any(word in normalized for word in ("separate", "distinguish", "determine"))
-    ):
+    if compression_cue and not _has_compression_caveat(text):
         violations.append("compression-like detector cue requires the compression-or-resizing caveat")
     if re.search(r"\b(?:numbers?|measurements?) (?:show|demonstrate|reveal|indicate)\b", normalized):
         violations.append("describes what an inconclusive forensic number shows")
@@ -435,6 +530,20 @@ def _summary_violations(
         violations.append("grades a forensic measurement")
     if _has_unattributed_lean(text):
         violations.append("states a directional conclusion without attributing it to the detector")
+    if _RE_ABSENT_FIELDS.search(normalized):
+        violations.append("mentions absent camera, software or metadata fields")
+    if _RE_ALIGNS.search(normalized):
+        violations.append("says forensic checks align with or corroborate the detector")
+    if _RE_NO_REVEAL.search(normalized):
+        violations.append("says a baseline-less check did not reveal or show signs of alteration")
+    if _RE_JPEG_WEAK.search(normalized):
+        violations.append("gives the JPEG format as the reason ELA is weak")
+    if _RE_EMBEDDED.search(normalized):
+        violations.append("uses the word embedded for origin information")
+    if _RE_CONSISTENT.search(normalized):
+        violations.append("says the forensic checks are consistent with the detector")
+    if level == "beginner" and re.search(r"\b(?:was|were) (?:performed|run)\b", normalized):
+        violations.append("beginner summary lists which checks were performed")
     if re.search(r"\bexif\b", normalized):
         violations.append("mentions EXIF without explicit EXIF evidence")
     for phrase in _GLOBAL_BANNED:
@@ -443,6 +552,528 @@ def _summary_violations(
     if re.search(r"(^|\n)\s*(?:[-*#]|\d+[.)])\s+", text):
         violations.append("contains markdown or a list")
     return violations
+
+
+# Rules the page or the reader cannot work without. Everything else is a wording rule: it
+# triggers one rewrite, but a summary that still has only wording issues is delivered
+# (and logged) instead of showing the user an error.
+_BLOCKING_PREFIXES = (
+    "missing required heading",
+    "required headings are not",
+    "failed detection must say",
+    "contains markdown",
+)
+
+
+def _blocking_violations(violations: list[str]) -> list[str]:
+    return [item for item in violations if item.startswith(_BLOCKING_PREFIXES)]
+
+
+_SCORE_SECTION = {
+    "beginner": "CONFIDENCE SCORE",
+    "intermediate": "AI DETECTION",
+    "technical": "DETAILED FORENSIC INTERPRETATION",
+}
+_SCORE_MEANING = {
+    "beginner": (
+        "A higher number means the automated check noticed more signs of manipulation "
+        "and a lower number means fewer."
+    ),
+    "intermediate": (
+        "On this scale a higher score means the detector saw more signs of manipulation "
+        "and a lower score means fewer, so a low score is not low certainty and no score is proof."
+    ),
+    "technical": (
+        "The detector score runs from 0 to 100, where higher means more signs of manipulation; "
+        "it is not a calibrated probability and a low score means few signs, not low certainty."
+    ),
+}
+_SCORE_DIRECTION = re.compile(
+    r"(?:higher|lower)[^.]{0,60}(?:more|fewer|less)[^.]{0,30}signs|"
+    r"(?:more|fewer|less) signs[^.]{0,80}(?:higher|lower)",
+    re.IGNORECASE,
+)
+
+
+def _explain_score(text: str, level: str, detector_available: bool) -> str:
+    """Make the 0-100 score readable: '8' beside 'No manipulation detected' reads as 8% sure.
+
+    Done in code (not by asking the model again) so it never costs a retry.
+    """
+    if not detector_available:
+        return text
+    fixed = re.sub(
+        r"(\bscore(?: of| is|:)?\s+)(\d+(?:\.\d+)?)(?!\s*(?:out of|/|%)|\s*\d)(?!\.\d)",
+        r"\1\2 out of 100",
+        text,
+        flags=re.IGNORECASE,
+    )
+    fixed = re.sub(
+        r"(\b\d+(?:\.\d+)?) out of 100 out of 100", r"\1 out of 100", fixed
+    )
+    # Remove copies of our own sentence that ended up in the wrong section (the model may carry
+    # it into a rewrite), then make sure the score section itself explains the direction.
+    for template in _SCORE_MEANING.values():
+        fixed = re.sub(r"[ \t]*" + re.escape(template), "", fixed)
+    heading = _SCORE_SECTION[level]
+    others = "|".join(re.escape(item) for item in _LEVEL_SECTIONS[level] if item != heading)
+    match = re.search(
+        rf"(?m)^{re.escape(heading)}:[ \t]*\n?(.*?)(?=^(?:{others}):|\Z)", fixed, re.S,
+    )
+    if match is None or _SCORE_DIRECTION.search(match.group(1)):
+        return fixed
+    score = re.search(r"\d+(?:\.\d+)? out of 100", fixed[match.start(1):match.end(1)])
+    if score is None:
+        return fixed
+    start = match.start(1) + score.end()
+    section_end = match.end(1)
+    # Look for the end of the score sentence inside this section only. A short line such as
+    # "No manipulation detected, score 7 out of 100" has no full stop, so add one.
+    stop = re.search(r"[.!?](?=\s|$)", fixed[start:section_end])
+    if stop:
+        at = start + stop.end()
+        return fixed[:at] + " " + _SCORE_MEANING[level] + fixed[at:]
+    head = fixed[:section_end]
+    trailing = head[len(head.rstrip()):]  # keep the blank line before the next heading
+    return head.rstrip() + ". " + _SCORE_MEANING[level] + trailing + fixed[section_end:]
+
+
+def _strip_filler(text: str, level: str) -> str:
+    """Drop empty 'The compression check was performed.' sentences from the beginner summary."""
+    if level != "beginner":
+        return text
+    return re.sub(
+        r"[ \t]*\bThe [\w\- ]{3,40}? check (?:was|were) (?:performed|run)\.",
+        "",
+        text,
+    )
+
+
+def _normalize_headings(text: str, level: str) -> str:
+    """Repair harmless heading slips: markdown around a heading, a missing colon, or a heading
+    that starts mid-line. Only the level's own known headings are touched."""
+    fixed = text
+    for heading in _LEVEL_SECTIONS[level]:
+        # accept any dash (or none) where the heading has a hyphen: CROSS-METHOD, CROSS–METHOD, CROSS METHOD
+        name = re.escape(heading).replace("\\-", "[-\u2010\u2011\u2012\u2013\u2014 ]")
+        # '## HEADING', '**HEADING**', '**HEADING:**', 'HEADING' alone on a line -> 'HEADING:'
+        fixed = re.sub(
+            rf"(?mi)^[ \t>#*_-]*{name}[ \t*_]*(?::[ \t*_]*|$)", f"{heading}:", fixed,
+        )
+        fixed = re.sub(rf"^({name}):(?=[^\s])", r"\1: ", fixed, flags=re.M)
+        # exact capitals starting after other text on the same line -> its own line
+        fixed = re.sub(rf"(?<=\S)[ \t]+({name}):", r"\n\n\1:", fixed)
+    return fixed
+
+
+@dataclass(frozen=True)
+class _Facts:
+    """The facts the page already knows, so the code (not the model) has the final word on them."""
+    label: str | None = None                 # the detector's displayed label, real results only
+    score: int | None = None                 # the detector's 0-100 score, real results only
+    failed: bool = False                     # the main detection did not complete
+    numbers: tuple[float, ...] = ()          # every number the model was given
+    patches: tuple[int, int] | None = None   # (different patches, total patches)
+    findings: int = 0                        # areas the page lists under the image
+
+
+_NUMBER = re.compile(r"(?<![\w.,])\d[\d,]*(?:\.\d+)?(?!\w)")
+_LABEL_SECTION = {
+    "beginner": "FINDINGS",
+    "intermediate": "AI DETECTION",
+    "technical": "DETAILED FORENSIC INTERPRETATION",
+}
+_ALWAYS_OK_NUMBERS = frozenset(range(0, 11)) | {100}
+
+
+def _numbers_in(text: str) -> list[float]:
+    values = []
+    for token in _NUMBER.findall(text):
+        try:
+            values.append(float(token.replace(",", "")))
+        except ValueError:
+            continue
+    return values
+
+
+def _collect_numbers(value) -> list[float]:
+    if isinstance(value, bool):
+        return []
+    if isinstance(value, (int, float)):
+        return [float(value)]
+    if isinstance(value, str):
+        return _numbers_in(value)
+    if isinstance(value, dict):
+        return [n for item in value.values() for n in _collect_numbers(item)]
+    if isinstance(value, (list, tuple)):
+        return [n for item in value for n in _collect_numbers(item)]
+    return []
+
+
+def _build_facts(body: "SummaryRequest", evidence: dict, detector_available: bool) -> _Facts:
+    patches = None
+    if body.forensics is not None:
+        noise = body.forensics.noise
+        if noise.outlier_block_count is not None and noise.total_blocks is not None:
+            patches = (noise.outlier_block_count, noise.total_blocks)
+    return _Facts(
+        label=_VERDICT_LABELS[body.detector.verdict] if detector_available else None,
+        score=body.detector.confidence if detector_available else None,
+        failed=body.detector.status == "failed",
+        numbers=tuple(_collect_numbers(evidence)),
+        patches=patches,
+        findings=len(body.detector.findings),
+    )
+
+
+def _number_is_supported(token: str, facts: _Facts) -> bool:
+    try:
+        value = float(token.replace(",", ""))
+    except ValueError:
+        return True
+    decimals = len(token.partition(".")[2])
+    if decimals == 0 and value in _ALWAYS_OK_NUMBERS:
+        return True
+    # Rounding or cutting a value short ("3,890.57" -> "3,891" or "3,890.5") is still that value.
+    known_values = list(facts.numbers)
+    if facts.score is not None:
+        known_values.append(float(facts.score))
+    if facts.patches is not None:
+        known_values.extend(float(item) for item in facts.patches)
+    return any(abs(known - value) < 10 ** -decimals for known in known_values)
+
+
+_PATCH_PAIR = re.compile(r"(?<![\w.,])(\d[\d,]*)\s+of\s+(?:the\s+)?(\d[\d,]*)(?!\w)")
+
+
+def _sentence_has_unsupported_number(sentence: str, facts: _Facts) -> bool:
+    for match in _PATCH_PAIR.finditer(sentence):
+        pair = (int(match.group(1).replace(",", "")), int(match.group(2).replace(",", "")))
+        if facts.patches is not None and pair != facts.patches:
+            return True
+    return any(
+        not _number_is_supported(token, facts) for token in _NUMBER.findall(sentence)
+    )
+
+
+def _drop_unsupported_numbers(text: str, level: str, facts: _Facts) -> tuple[str, int]:
+    """Remove sentences that quote a number the model was never given; keep headings intact."""
+    return _drop_sentences(text, level, lambda sentence: _sentence_has_unsupported_number(sentence, facts))
+
+
+def _is_known_slip(sentence: str, level: str) -> bool:
+    flat = re.sub(r"\s+", " ", sentence).lower()
+    if any(rule.search(flat) for rule in (
+        _RE_ABSENT_FIELDS, _RE_ALIGNS, _RE_NO_REVEAL, _RE_JPEG_WEAK, _RE_EMBEDDED, _RE_CONSISTENT,
+    )):
+        return True
+    # The beginner page does not list which checks ran ("The automated check, ... were performed.").
+    return level == "beginner" and _RE_CHECKS_PERFORMED.search(flat) is not None
+
+
+def _drop_known_slips(text: str, level: str) -> tuple[str, int]:
+    return _drop_sentences(text, level, lambda sentence: _is_known_slip(sentence, level))
+
+
+def _drop_sentences(text: str, level: str, should_drop) -> tuple[str, int]:
+    heading_start = re.compile(r"^(?:" + "|".join(re.escape(h) for h in _LEVEL_SECTIONS[level]) + r"):")
+    dropped = 0
+    lines = []
+    for line in text.split("\n"):
+        match = heading_start.match(line)
+        prefix = match.group(0) if match else ""
+        body = line[len(prefix):]
+        if not body.strip():
+            lines.append(line)
+            continue
+        sentences = re.split(r"(?<=[.!?])\s+", body.strip())
+        kept = [item for item in sentences if not should_drop(item)]
+        dropped += len(sentences) - len(kept)
+        if len(kept) == len(sentences):
+            lines.append(line)
+        else:
+            lines.append((prefix + (" " if prefix and kept else "") + " ".join(kept)).rstrip())
+    result = "\n".join(lines)
+    if dropped:
+        # A section whose only content was dropped keeps a short, neutral line.
+        alternatives = "|".join(re.escape(h) for h in _LEVEL_SECTIONS[level])
+        result = re.sub(
+            rf"(?m)^((?:{alternatives}):)[ \t]*(?=\n\s*(?:(?:{alternatives}):|\Z)|\s*\Z)",
+            r"\1\nNo further detail is available for this part.",
+            result,
+        )
+        result = re.sub(r"\n{3,}", "\n\n", result)
+    return result, dropped
+
+
+def _fix_labels(text: str, facts: _Facts) -> str:
+    """If the text names a different verdict label than the detector's, swap in the real one."""
+    if facts.label is None:
+        return text
+    for other in _VERDICT_LABELS.values():
+        if other != facts.label:
+            text = re.sub(re.escape(other), facts.label, text, flags=re.IGNORECASE)
+    return text
+
+
+def _fix_score(text: str, facts: _Facts) -> str:
+    if facts.score is None:
+        return text
+    score = str(facts.score)
+    text = re.sub(
+        r"\b\d+(?:\.\d+)?(?=\s+out of 100\b)", lambda m: score, text,
+    )
+    return re.sub(
+        r"(\bscore(?: of| is|:)?\s+)(\d+(?:\.\d+)?)(?!\s*(?:out of|/|%)|\s*\d)(?!\.\d)",
+        lambda m: m.group(1) + score,
+        text,
+        flags=re.IGNORECASE,
+    )
+
+
+def _section_body(text: str, level: str, heading: str) -> str:
+    others = "|".join(re.escape(item) for item in _LEVEL_SECTIONS[level] if item != heading)
+    match = re.search(
+        rf"(?m)^{re.escape(heading)}:[ \t]*\n?(.*?)(?=^(?:{others}):|\Z)", text, re.S,
+    )
+    return match.group(1) if match else ""
+
+
+def _insert_in_section(text: str, heading: str, sentence: str) -> str:
+    """Put a sentence at the start of a section, whether its text is on the next line or inline."""
+    return re.sub(
+        rf"(?m)^({re.escape(heading)}:)[ \t]*\n?",
+        lambda m: f"{m.group(1)}\n{sentence} ",
+        text,
+        count=1,
+    )
+
+
+def _failure_disclosed(text: str) -> bool:
+    normalized = re.sub(r"\s+", " ", text).lower()
+    return (
+        "detection" in normalized
+        and any(p in normalized for p in (
+            "did not complete", "could not complete", "was unavailable", "did not run",
+        ))
+        and ("file checks" in normalized or "file-based checks" in normalized
+             or "file information and checks" in normalized)
+    )
+
+
+def _ensure_facts(text: str, level: str, facts: _Facts, fixes: list[str]) -> str:
+    """Make sure the label, the score and any detection failure are stated, correctly."""
+    if facts.failed and not _failure_disclosed(text):
+        first = _LEVEL_SECTIONS[level][0]
+        text = _insert_in_section(
+            text, first,
+            "The main detection did not complete, so this summary relies on file checks only.",
+        )
+        fixes.append("added the detection-did-not-complete notice")
+    if facts.label is None or facts.score is None:
+        return text
+    who = "automated check" if level == "beginner" else "detector"
+    label_body = _section_body(text, level, _LABEL_SECTION[level])
+    has_label = facts.label.lower() in label_body.lower()
+    score_heading = _SCORE_SECTION[level]
+    score_body = _section_body(text, level, score_heading)
+    has_score = re.search(rf"(?<![\d.]){facts.score}(?![\d])", score_body) is not None
+    same_section = score_heading == _LABEL_SECTION[level]
+    if same_section and not (has_label and has_score):
+        if not has_label and not has_score:
+            sentence = f"The {who} labeled this image {facts.label}, with a score of {facts.score} out of 100."
+        elif not has_label:
+            sentence = f"The {who} labeled this image {facts.label}."
+        else:
+            sentence = f"The {who} gave a score of {facts.score} out of 100."
+        fixes.append("added the " + ("label and score" if not has_label and not has_score else "label" if not has_label else "score"))
+        return _insert_in_section(text, score_heading, sentence)
+    if not has_label:
+        text = _insert_in_section(text, _LABEL_SECTION[level], f"The {who} labeled this image {facts.label}.")
+        fixes.append("added the label")
+    if not has_score:
+        text = _insert_in_section(text, score_heading, f"The {who} gave a score of {facts.score} out of 100.")
+        fixes.append("added the score")
+    return text
+
+
+_COMPRESSION_CAVEAT = {
+    "beginner": (
+        "Blurry or blocky areas can also come from heavy compression or from shrinking a photo, "
+        "so that alone cannot tell editing from compression."
+    ),
+    "intermediate": (
+        "Blockiness, pixelation, banding, or blur can also result from heavy compression "
+        "or resizing, so that cue alone cannot distinguish editing from compression."
+    ),
+    "technical": (
+        "Blockiness, pixelation, banding, or blur can also result from heavy compression "
+        "or resizing, so that cue alone cannot distinguish editing from compression."
+    ),
+}
+_CAVEAT_SECTION = {"beginner": "REASONS FOR RESULT"}  # others: end of the answer
+
+
+def _append_to_section(text: str, level: str, heading: str, sentence: str) -> str:
+    others = "|".join(re.escape(item) for item in _LEVEL_SECTIONS[level] if item != heading)
+    match = re.search(
+        rf"(?m)^{re.escape(heading)}:[ \t]*\n?(.*?)(?=^(?:{others}):|\Z)", text, re.S,
+    )
+    if match is None:
+        return text.rstrip() + " " + sentence
+    body = match.group(1)
+    stripped = body.rstrip()
+    trailing = body[len(stripped):]
+    joined = (stripped + " " + sentence) if stripped else sentence
+    return text[:match.start(1)] + joined + trailing + text[match.end(1):]
+
+
+def _ensure_compression_caveat(text: str, level: str) -> str:
+    """The cue 'blur/blockiness/compression' always needs its caveat; add it here, in plain
+    words for beginners, rather than after a failed rewrite."""
+    if _has_compression_caveat(text):
+        return text
+    heading = _CAVEAT_SECTION.get(level)
+    if heading is None:
+        return text.rstrip() + " " + _COMPRESSION_CAVEAT[level]
+    return _append_to_section(text, level, heading, _COMPRESSION_CAVEAT[level])
+
+
+def _tidy_wording(text: str) -> str:
+    """Small, always-safe wording fixes seen in real answers."""
+    # A rule IS supplied (more than 2 standard deviations); what is missing is a baseline.
+    text = re.sub(
+        r"\b(without|requires?|needs?|lacks?) an? (?:reference|baseline|comparison) rule\b",
+        r"\1 a comparison baseline",
+        text,
+        flags=re.IGNORECASE,
+    )
+    # "Error Level Analysis is available and reports ..." -> "Error Level Analysis reports ..."
+    return re.sub(r"\b(?:is|are) available and (?=\w)", "", text)
+
+
+_BEGINNER_JARGON = re.compile(
+    r"\b(?:ELA|C2PA|EXIF|metadata|Laplacian|variance|outliers?|baseline|standard deviations?|"
+    r"pixel-noise|JPEG|JPG|PNG|WebP|HEIC)\b"
+    r"|\b\d[\d,]*\s+(?:of|out of)\s+[\d,]+\s+(?:small\s+)?(?:patches|blocks)\b"
+    r"|\bsmall patches\b|\bdiffered from the average\b"
+    r"|\bdid not detect origin information\b|\bnot detect(?:ed)? any origin information\b",
+    re.IGNORECASE,
+)
+_BEGINNER_OVERVIEW = "The file checks cannot verify the automated result."
+_EMPTY_PART = "No further detail is available for this part."
+
+
+def _simplify_for_beginner(text: str) -> tuple[str, int]:
+    """Remove what means nothing to someone with no forensics background: file types, patch
+    counts, method names and 'did not detect origin information'."""
+    text, dropped = _drop_sentences(text, "beginner", lambda sentence: _BEGINNER_JARGON.search(sentence) is not None)
+    heading = "FORENSICS OVERVIEW"
+    body = _section_body(text, "beginner", heading)
+    if "file checks cannot" not in body.lower():
+        match = re.search(
+            rf"(?m)^{heading}:[ \t]*\n?(.*?)(?=^(?:{'|'.join(re.escape(h) for h in _LEVEL_SECTIONS['beginner'] if h != heading)}):|\Z)",
+            text, re.S,
+        )
+        if match is not None:
+            cleaned = body.replace(_EMPTY_PART, "").strip()
+            trailing = body[len(body.rstrip()):]
+            joined = (cleaned + " " + _BEGINNER_OVERVIEW) if cleaned else _BEGINNER_OVERVIEW
+            text = text[:match.start(1)] + joined + (trailing or "\n\n") + text[match.end(1):]
+    return text, dropped
+
+
+def _replace_section_body(text: str, level: str, heading: str, new_body: str) -> str:
+    others = "|".join(re.escape(item) for item in _LEVEL_SECTIONS[level] if item != heading)
+    match = re.search(
+        rf"(?m)^{re.escape(heading)}:[ \t]*\n?(.*?)(?=^(?:{others}):|\Z)", text, re.S,
+    )
+    if match is None:
+        return text
+    body = match.group(1)
+    trailing = body[len(body.rstrip()):] or "\n\n"
+    return text[:match.start(1)] + new_body + trailing + text[match.end(1):]
+
+
+def _beginner_reasons(findings: int) -> str:
+    """The page already lists every area under the image ("Areas to check"), word for word.
+    Repeating them here adds nothing, so the beginner section just points there."""
+    if findings <= 0:
+        return "No specific visual reason was available."
+    if findings == 1:
+        return (
+            "The automated check pointed out 1 place in the photo to look at closely. "
+            "It is listed under your image as Areas to check."
+        )
+    return (
+        f"The automated check pointed out {findings} places in the photo to look at closely. "
+        "They are listed under your image as Areas to check."
+    )
+
+
+def _polish_summary(
+    text: str,
+    level: str,
+    detector_available: bool,
+    facts: _Facts | None = None,
+    fixes: list[str] | None = None,
+    compression_cue: bool = False,
+) -> str:
+    """Deterministic clean-up applied to every model answer before it is validated.
+
+    With `facts`, the code also has the last word on what the page already knows: the
+    detector's label and score, whether detection failed, and which numbers exist at all.
+    """
+    notes: list[str] = fixes if fixes is not None else []
+    text = _normalize_headings(text, level)
+    if facts is not None:
+        before = text
+        text = _fix_score(_fix_labels(text, facts), facts)
+        if text != before:
+            notes.append("corrected a label or score that differed from the detector's")
+        text = _ensure_facts(text, level, facts, notes)
+    text = _explain_score(text, level, detector_available)
+    text = _strip_filler(text, level)
+    tidied = _tidy_wording(text)
+    if tidied != text:
+        notes.append("tidied wording (baseline rule / 'is available and')")
+        text = tidied
+    text, slips = _drop_known_slips(text, level)
+    if level == "beginner":
+        text, jargon = _simplify_for_beginner(text)
+        slips += jargon
+        if facts is not None and facts.label is not None:
+            reasons = _beginner_reasons(facts.findings)
+            # keep a compression caveat the model already wrote; it is not part of the repeated findings
+            old_body = _section_body(text, "beginner", "REASONS FOR RESULT")
+            caveats = [
+                item for item in re.split(r"(?<=[.!?])\s+", old_body.strip())
+                if item and _has_compression_caveat(item)
+            ]
+            if caveats:
+                reasons = reasons + " " + " ".join(caveats)
+            replaced = _replace_section_body(text, "beginner", "REASONS FOR RESULT", reasons)
+            if replaced != text:
+                notes.append("replaced the beginner reasons with a pointer to Areas to check")
+                text = replaced
+    if slips:
+        notes.append(f"removed {slips} sentence(s) with wording the page cannot stand behind")
+    if facts is not None:
+        text, dropped = _drop_unsupported_numbers(text, level, facts)
+        if dropped:
+            notes.append(f"removed {dropped} sentence(s) quoting a number that was not in the analysis")
+    if compression_cue and not _has_compression_caveat(text):
+        text = _ensure_compression_caveat(text, level)
+        notes.append("added the compression-or-resizing caveat")
+    return _format_large_numbers(text)
+
+
+def _format_large_numbers(text: str) -> str:
+    """Write thousands with commas (3890.57 -> 3,890.57), as the prompt asks."""
+    def fmt(match: re.Match) -> str:
+        integer, separator, decimal = match.group(0).partition(".")
+        return f"{int(integer):,}" + (separator + decimal if separator else "")
+    return re.sub(r"(?<![\d,.])\d{4,}(?:\.\d+)?(?![\d,])", fmt, text)
 
 
 def _repair_summary(
@@ -479,11 +1110,7 @@ def _repair_summary(
                 + repaired.lstrip()
             )
     normalized = re.sub(r"\s+", " ", repaired).lower()
-    if compression_cue and not (
-        ("compression" in normalized or "resizing" in normalized)
-        and any(word in normalized for word in ("cannot", "can't", "does not"))
-        and any(word in normalized for word in ("separate", "distinguish", "determine"))
-    ):
+    if compression_cue and not _has_compression_caveat(repaired):
         repaired += (
             " Blockiness, pixelation, banding, or blur can also result from heavy compression "
             "or resizing, so that cue alone cannot distinguish editing from compression."
@@ -513,7 +1140,10 @@ async def _collect_summary(client: httpx.AsyncClient, payload: dict, key: str):
                 "Groq summary request failed: status=%s body=%s",
                 response.status_code, error_body.replace(key, "[redacted]"),
             )
-            return None, None, "limit" if response.status_code == 429 else "unavailable"
+            if response.status_code == 429:
+                wait = _retry_after_seconds(getattr(response, "headers", None), error_body)
+                return None, wait, "limit"
+            return None, None, "unavailable"
         async for line in response.aiter_lines():
             if not line.startswith("data:"):
                 continue
@@ -537,6 +1167,40 @@ async def _collect_summary(client: httpx.AsyncClient, payload: dict, key: str):
     return summary, finish_reason, None
 
 
+async def _collect_with_backoff(client: httpx.AsyncClient, payload: dict, key: str):
+    """Wait for the token budget, then retry once if Groq still answers 429."""
+    await _wait_for_token_budget(_estimate_request_tokens(payload))
+    summary, finish_reason, error_kind = await _collect_summary(client, payload, key)
+    if error_kind == "limit":
+        wait = finish_reason if isinstance(finish_reason, (int, float)) else 8.0
+        if wait <= _MAX_429_WAIT_SECONDS:
+            logger.info("Groq rate limit hit; waiting %.1fs before one retry", wait)
+            await asyncio.sleep(wait + 0.5)
+            summary, finish_reason, error_kind = await _collect_summary(client, payload, key)
+    if error_kind == "limit":
+        finish_reason = None
+    return summary, finish_reason, error_kind
+
+
+async def _run_with_keepalive(coro):
+    """Yield ('keepalive', None) while waiting, then ('result', value).
+
+    A rate-limit wait can leave the stream silent for a while; comment lines keep proxies
+    from closing it, and the browser's SSE reader ignores frames without data.
+    """
+    task = asyncio.ensure_future(coro)
+    try:
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=_KEEPALIVE_SECONDS)
+            if done:
+                yield "result", task.result()
+                return
+            yield "keepalive", None
+    finally:
+        if not task.done():
+            task.cancel()
+
+
 @router.post("/summary/stream")
 async def stream_summary(body: SummaryRequest, user: dict = Depends(get_current_user)):
     # Mirrors detection.get_detector(): only these names select a real provider.
@@ -554,6 +1218,7 @@ async def stream_summary(body: SummaryRequest, user: dict = Depends(get_current_
     }
     if len(json.dumps(evidence)) > 12000:
         raise HTTPException(422, "Summary evidence is too large.")
+    facts = _build_facts(body, evidence, detector_available)
 
     key = os.getenv("GROQ_API_KEY", "").strip()
     if not key:
@@ -568,7 +1233,7 @@ async def stream_summary(body: SummaryRequest, user: dict = Depends(get_current_
         "model": model,
         "stream": True,
         "temperature": 0.35,
-        "max_completion_tokens": 2000,
+        "max_completion_tokens": int(os.getenv("SUMMARY_MAX_COMPLETION_TOKENS", _MAX_OUTPUT_TOKENS[body.level])),
         "messages": [
             {"role": "system", "content": SYSTEM_GUIDANCE + LEVEL_STYLES[body.level]},
             {"role": "user", "content": "Analysis data (JSON):\n" + json.dumps(evidence)},
@@ -585,8 +1250,18 @@ async def stream_summary(body: SummaryRequest, user: dict = Depends(get_current_
         try:
             yield sse("context", {"simulated_detector": simulated})
             async with httpx.AsyncClient(timeout=60) as client:
-                summary, finish_reason, error_kind = await _collect_summary(client, payload, key)
+                async for kind, value in _run_with_keepalive(_collect_with_backoff(client, payload, key)):
+                    if kind == "keepalive":
+                        yield ": keepalive\n\n"
+                    else:
+                        summary, finish_reason, error_kind = value
                 if summary is not None:
+                    fixes: list[str] = []
+                    summary = _polish_summary(
+                        summary, body.level, detector_available, facts, fixes, compression_cue,
+                    )
+                    if fixes:
+                        logger.info("Summary facts fixed in code: %s", "; ".join(fixes))
                     violations = _summary_violations(
                         summary,
                         body.level,
@@ -608,8 +1283,18 @@ async def stream_summary(body: SummaryRequest, user: dict = Depends(get_current_
                                 )},
                             ],
                         }
-                        summary, finish_reason, error_kind = await _collect_summary(client, retry_payload, key)
+                        async for kind, value in _run_with_keepalive(_collect_with_backoff(client, retry_payload, key)):
+                            if kind == "keepalive":
+                                yield ": keepalive\n\n"
+                            else:
+                                summary, finish_reason, error_kind = value
                         if summary is not None:
+                            fixes = []
+                            summary = _polish_summary(
+                        summary, body.level, detector_available, facts, fixes, compression_cue,
+                    )
+                            if fixes:
+                                logger.info("Summary facts fixed in code (retry): %s", "; ".join(fixes))
                             retry_violations = _summary_violations(
                                 summary,
                                 body.level,
@@ -636,10 +1321,16 @@ async def stream_summary(body: SummaryRequest, user: dict = Depends(get_current_
                                     forensics_available=forensics_available,
                                     compression_cue=compression_cue,
                                 )
-                                if remaining:
+                                blocking = _blocking_violations(remaining)
+                                if remaining and not blocking:
+                                    logger.warning(
+                                        "Delivering summary with wording-only issues: %s",
+                                        "; ".join(remaining),
+                                    )
+                                if blocking:
                                     logger.warning(
                                         "Summary validation failed after deterministic repair: %s",
-                                        "; ".join(remaining),
+                                        "; ".join(blocking),
                                     )
                                     summary = None
                                     error_kind = "validation"
