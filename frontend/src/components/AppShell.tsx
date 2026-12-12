@@ -16,7 +16,7 @@ export const Logo: React.FC<{ to?: string }> = ({ to = '/' }) => (
 const HOME_PATHS = ['/home']
 const ANALYZE_PATHS = ['/upload', '/results']
 const HISTORY_PATHS = ['/history', '/result/']
-const LEARN_PATHS = ['/learn', '/spot-the-difference']
+const LEARN_PATHS = ['/learn', '/spot-the-difference', '/check-your-photo']
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate()
@@ -98,6 +98,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <div id="learn-nav-links" className="learn-nav__links" hidden={!learnOpen}>
             <Link to="/spot-the-difference" aria-current={pathname === '/spot-the-difference' ? 'page' : undefined} onClick={() => setLearnOpen(false)}>
               Spot the Difference
+            </Link>
+            <Link to="/check-your-photo" aria-current={pathname === '/check-your-photo' ? 'page' : undefined} onClick={() => setLearnOpen(false)}>
+              Check Your Photo
             </Link>
             <Link to="/learn" aria-current={pathname === '/learn' ? 'page' : undefined} onClick={() => setLearnOpen(false)}>
               Sample Forensics

@@ -67,6 +67,7 @@ const AppRoutes: React.FC = () => (
     <Route path="/result/:id" element={<RequireAuth><ResultDetail /></RequireAuth>} />
     <Route path="/learn" element={<RequireAuth><Learn /></RequireAuth>} />
     <Route path="/spot-the-difference" element={<RequireAuth><SpotTheDifference /></RequireAuth>} />
+    <Route path="/check-your-photo" element={<RequireAuth><SpotTheDifference checkPhoto /></RequireAuth>} />
     <Route
       path="/dashboard"
       element={
