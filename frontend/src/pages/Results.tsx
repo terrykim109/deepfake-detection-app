@@ -8,6 +8,8 @@ import { ForensicsPanel } from '../components/ForensicsPanel'
 import { useAppState } from '../state/AppState'
 import { HISTORY_NAME_MAX_LENGTH } from '../state/historyNames'
 import { Button, CheckCircleIcon, InfoIcon, TextField } from '../components/ui'
+import { LevelSummary } from '../summary/LevelSummary'
+import { Button, CheckCircleIcon, InfoIcon } from '../components/ui'
 import { cx } from '../components/ui/cx'
 import '../styles/forensicsTest.css'
 
@@ -225,36 +227,9 @@ export const Results: React.FC = () => {
             </div>
           </section>
 
-          {/* The level summary service and its component (LevelSummary) are on
-              feature/generated-summary. Until that merges, this box shows the
-              controls disabled and generates nothing. */}
-          <section className="result-card result-summary" aria-labelledby="detailed-summary-title">
-            <div className="result-summary__head">
-              <h2 id="detailed-summary-title" className="result-summary__title">
-                Detailed summary
-              </h2>
-              <p className="result-summary__notice">
-                Generating a summary uploads your temporary preview to our server for in-memory forensic checks.
-                Only text findings go to the AI summary service.
-              </p>
-            </div>
-            <div className="result-summary__controls">
-              <label htmlFor="summary-level">Explanation level</label>
-              <select id="summary-level" className="result-summary__select" defaultValue="beginner" disabled>
-                <option value="beginner">Beginner</option>
-                <option value="intermediate">Intermediate</option>
-                <option value="technical">Technical</option>
-              </select>
-              <button type="button" className="result-summary__generate" disabled>
-                Generate summary
-              </button>
-            </div>
-            <p className="result-summary__status" role="status">
-              Summary generation isn’t connected yet.
-            </p>
-          </section>
-
           <OnlineSearchPanel data={currentResult.onlineSearch} />
+
+          <LevelSummary key={`${currentResult.id}:${previewUrl ?? 'no-preview'}`} result={currentResult} previewUrl={previewUrl} />
         </div>
       </div>
 

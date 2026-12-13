@@ -7,9 +7,13 @@ import {
   type AdminUsageResponse,
   type AdminUsersResponse,
 } from '../api/client'
-import { Alert, Card, EmptyState, PageHeader, Select, Spinner } from '../components/ui'
+import { Alert, Button, Card, EmptyState, PageHeader, Select, Spinner } from '../components/ui'
 import { Modal } from '../components/Modal'
-import { getUsageBucketForPeriod } from './adminUsage'
+import { getUsageBucketForPeriod, paginateItems, sortAdminUsers, type AdminUserSortKey } from './adminUsage'
+import { useAppState } from '../state/AppState'
+
+/** Entries per page in the admin tables (matches the user History page). */
+const ADMIN_PAGE_SIZE = 10
 
 const INTERVAL_OPTIONS = [
   { value: 'daily', label: 'Daily' },
@@ -20,7 +24,7 @@ type AnalysisFilter = 'all' | 'successful' | 'failed'
 type UserFilter = 'all' | 'verified' | 'unverified'
 type SortDirection = 'asc' | 'desc'
 type AnalysisSortKey = 'analysis' | 'user' | 'status' | 'completed' | 'confidence'
-type UserSortKey = 'email' | 'createdAt' | 'lastLogin' | 'verification' | 'role' | 'status'
+type UserSortKey = AdminUserSortKey
 type SortState<Key extends string> = { key: Key; direction: SortDirection }
 
 function toggleSort<Key extends string>(current: SortState<Key>, key: Key): SortState<Key> {
@@ -146,6 +150,51 @@ function formatPeriod(period: string, interval: AdminInterval): string {
   })
 }
 
+function AdminPagination({
+  label,
+  page,
+  pageCount,
+  firstIndex,
+  total,
+  onPageChange,
+}: {
+  label: string
+  page: number
+  pageCount: number
+  firstIndex: number
+  total: number
+  onPageChange: (page: number) => void
+}) {
+  return (
+    <nav className="pagination" aria-label={label}>
+      <span className="pagination__summary" aria-live="polite">
+        Showing {firstIndex + 1}-{Math.min(firstIndex + ADMIN_PAGE_SIZE, total)} of {total}
+      </span>
+      {pageCount > 1 && (
+        <div className="pagination__controls">
+          <span className="pagination__page">Page {page} of {pageCount}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={page <= 1}
+            onClick={() => onPageChange(Math.max(1, page - 1))}
+          >
+            Previous
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={page >= pageCount}
+            onClick={() => onPageChange(Math.min(pageCount, page + 1))}
+          >
+            Next
+          </Button>
+        </div>
+      )}
+    </nav>
+  )
+}
+
 function UsageChart({
   usage,
   onBucketClick,
@@ -191,6 +240,8 @@ export const Admin: React.FC = () => {
   const [users, setUsers] = useState<AdminUsersResponse | null>(null)
   const [analyses, setAnalyses] = useState<AdminAnalysis[]>([])
   const [analysisFilter, setAnalysisFilter] = useState<AnalysisFilter>('all')
+  const [analysisPage, setAnalysisPage] = useState(1)
+  const [usersPage, setUsersPage] = useState(1)
   const [analysisView, setAnalysisView] = useState<'chart' | 'list'>('chart')
   const [analysisPeriod, setAnalysisPeriod] = useState<string | null>(null)
   const [analysisSort, setAnalysisSort] = useState<SortState<AnalysisSortKey>>({
@@ -204,6 +255,9 @@ export const Admin: React.FC = () => {
   })
   const [usageError, setUsageError] = useState('')
   const [usersError, setUsersError] = useState('')
+  const [roleError, setRoleError] = useState('')
+  const [roleUpdatingId, setRoleUpdatingId] = useState<string | null>(null)
+  const { user: currentUser } = useAppState()
   const [analysesError, setAnalysesError] = useState('')
   const [loadingUsage, setLoadingUsage] = useState(true)
   const [loadingUsers, setLoadingUsers] = useState(true)
@@ -259,6 +313,15 @@ export const Admin: React.FC = () => {
   useEffect(() => {
     setAnalysisPeriod(null)
   }, [interval])
+
+  // Filters/sorts change the visible result set — restart at the first page.
+  useEffect(() => {
+    setAnalysisPage(1)
+  }, [analysisFilter, analysisPeriod, interval, analysisSort])
+
+  useEffect(() => {
+    setUsersPage(1)
+  }, [userFilter, userSort])
 
   useEffect(() => {
     let active = true
@@ -326,17 +389,24 @@ export const Admin: React.FC = () => {
     if (comparison === 0) comparison = compareText(left.requestId, right.requestId)
     return analysisSort.direction === 'asc' ? comparison : -comparison
   })
-  const sortedUsers = [...visibleUsers].sort((left, right) => {
-    let comparison = 0
-    if (userSort.key === 'email') comparison = compareText(left.email, right.email)
-    if (userSort.key === 'createdAt') comparison = compareDate(left.createdAt, right.createdAt)
-    if (userSort.key === 'lastLogin') comparison = compareDate(left.lastLogin, right.lastLogin)
-    if (userSort.key === 'verification') comparison = Number(left.isVerified) - Number(right.isVerified)
-    if (userSort.key === 'role') comparison = compareText(left.role, right.role)
-    if (userSort.key === 'status') comparison = compareText(left.status, right.status)
-    if (comparison === 0) comparison = compareText(left.userId, right.userId)
-    return userSort.direction === 'asc' ? comparison : -comparison
-  })
+  const sortedUsers = sortAdminUsers(visibleUsers, userSort)
+  const pagedAnalyses = paginateItems(sortedAnalyses, analysisPage, ADMIN_PAGE_SIZE)
+  const pagedUsers = paginateItems(sortedUsers, usersPage, ADMIN_PAGE_SIZE)
+
+  const setUserAdmin = async (userId: string, admin: boolean) => {
+    setRoleUpdatingId(userId)
+    setRoleError('')
+    const response = await adminApi.setUserAdmin(userId, admin)
+    setRoleUpdatingId(null)
+    if (response.error || !response.data) {
+      setRoleError(response.error || 'Could not update this user\'s role.')
+      return
+    }
+    const updated = response.data
+    setUsers((prev) =>
+      prev ? { ...prev, users: prev.users.map((u) => (u.userId === userId ? updated : u)) } : prev,
+    )
+  }
 
   return (
     <>
@@ -412,7 +482,7 @@ export const Admin: React.FC = () => {
                             <th aria-sort={sortAria(analysisSort, 'completed')}><button className="admin-sort-button" type="button" onClick={() => setAnalysisSort((sort) => toggleSort(sort, 'completed'))}>Completed{sortArrow(analysisSort, 'completed')}</button></th>
                             <th className="admin-table__numeric" aria-sort={sortAria(analysisSort, 'confidence')}><button className="admin-sort-button" type="button" onClick={() => setAnalysisSort((sort) => toggleSort(sort, 'confidence'))}>Manipulation score{sortArrow(analysisSort, 'confidence')}</button></th>
                           </tr></thead>
-                          <tbody>{sortedAnalyses.map((analysis) => (
+                          <tbody>{pagedAnalyses.items.map((analysis) => (
                             <tr key={analysis.requestId}>
                               <td>
                                 <button
@@ -432,6 +502,16 @@ export const Admin: React.FC = () => {
                         </table>
                       </div>
                     )}
+                    {visibleAnalyses.length > 0 && (
+                      <AdminPagination
+                        label="Analyses pagination"
+                        page={pagedAnalyses.page}
+                        pageCount={pagedAnalyses.pageCount}
+                        firstIndex={pagedAnalyses.firstIndex}
+                        total={pagedAnalyses.total}
+                        onPageChange={setAnalysisPage}
+                      />
+                    )}
                   </>
                 )}
               </Card>
@@ -442,6 +522,7 @@ export const Admin: React.FC = () => {
         <section className="admin-section" aria-labelledby="admin-users-title">
           <h2 id="admin-users-title" className="admin-section__title">User &amp; Access Overview</h2>
           {usersError ? <Alert tone="error">{usersError}</Alert> : null}
+          {roleError ? <Alert tone="error">{roleError}</Alert> : null}
           {loadingUsers ? (
             <Card className="admin-loading" padding="lg"><Spinner /><p>Loading user access information…</p></Card>
           ) : users ? (
@@ -480,10 +561,11 @@ export const Admin: React.FC = () => {
                           <th aria-sort={sortAria(userSort, 'role')}><button className="admin-sort-button" type="button" onClick={() => setUserSort((sort) => toggleSort(sort, 'role'))}>Role{sortArrow(userSort, 'role')}</button></th>
                           <th aria-sort={sortAria(userSort, 'lastLogin')}><button className="admin-sort-button" type="button" onClick={() => setUserSort((sort) => toggleSort(sort, 'lastLogin'))}>Last login{sortArrow(userSort, 'lastLogin')}</button></th>
                           <th aria-sort={sortAria(userSort, 'status')}><button className="admin-sort-button" type="button" onClick={() => setUserSort((sort) => toggleSort(sort, 'status'))}>Status{sortArrow(userSort, 'status')}</button></th>
+                          <th aria-sort={sortAria(userSort, 'role')}><button className="admin-sort-button" type="button" onClick={() => setUserSort((sort) => toggleSort(sort, 'role'))}>Admin access{sortArrow(userSort, 'role')}</button></th>
                         </tr>
                       </thead>
                       <tbody>
-                        {sortedUsers.map((account) => (
+                        {pagedUsers.items.map((account) => (
                           <tr key={account.userId}>
                             <td>{account.email || '—'}</td>
                             <td>{formatDate(account.createdAt)}</td>
@@ -491,11 +573,46 @@ export const Admin: React.FC = () => {
                             <td><span className={account.role === 'admin' ? 'admin-role admin-role--admin' : 'admin-role'}>{account.role}</span></td>
                             <td>{formatDate(account.lastLogin)}</td>
                             <td>{account.status === 'active' ? 'Active' : 'Disabled'}</td>
+                            <td>
+                              {account.role === 'admin' ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={roleUpdatingId !== null || account.userId === currentUser?.user_id}
+                                  title={account.userId === currentUser?.user_id ? 'You cannot remove your own admin access' : undefined}
+                                  onClick={() => void setUserAdmin(account.userId, false)}
+                                >
+                                  {roleUpdatingId === account.userId ? 'Updating…' : 'Remove admin'}
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={roleUpdatingId !== null}
+                                  onClick={() => void setUserAdmin(account.userId, true)}
+                                >
+                                  {roleUpdatingId === account.userId ? 'Updating…' : 'Make admin'}
+                                </Button>
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+                  {sortedUsers.length > 0 && (
+                    <AdminPagination
+                      label="Users pagination"
+                      page={pagedUsers.page}
+                      pageCount={pagedUsers.pageCount}
+                      firstIndex={pagedUsers.firstIndex}
+                      total={pagedUsers.total}
+                      onPageChange={setUsersPage}
+                    />
+                  )}
+                  <p className="admin-role-note">
+                    Role changes take effect when the user next refreshes their sign-in.
+                  </p>
                 </Card>
               )}
             </>

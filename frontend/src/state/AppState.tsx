@@ -18,6 +18,21 @@ export type SortOrder = 'newest' | 'oldest' | 'manipulated' | 'authentic'
 /* Result orders: verdict first, then the manipulation score in the same
    direction, then newest. A failed run has no verdict, so it goes last. */
 const VERDICT_RANK: Record<Verdict, number> = { fake: 0, warn: 1, real: 2 }
+import { createHttpDetector, DETECTION_UNAVAILABLE_LABEL } from '../detection/httpDetector'
+import type { AnalysisStage, Detector } from '../detection/detector'
+import { ANALYSIS_STAGE_LABELS } from '../detection/detector'
+import { validateUploadSelection } from '../upload/validateUpload'
+import {
+  mergeHistoryRecords,
+  normalizeForensicsSummary,
+  normalizeReverseSearchSummary,
+  sortHistoryRecords,
+  toForensicsSummary,
+  toReverseSearchSummary,
+  type HistorySortOrder,
+} from './historySummaries'
+
+export type SortOrder = HistorySortOrder
 const UNAVAILABLE_RESULT_LABELS = new Set([
   'result unavailable',
   DETECTION_UNAVAILABLE_LABEL.toLowerCase(),
@@ -116,6 +131,9 @@ function fromFirebaseHistory(record: AnalysisHistoryRecord): AnalysisResult {
     imageStoredAt: null,
     imageDeletedAt: null,
     privacyMessage: 'The original image is not stored in history.',
+    // Older Firestore records lack these; normalize handles absence -> null.
+    reverseSearchSummary: normalizeReverseSearchSummary(record.reverseSearchSummary),
+    forensicsSummary: normalizeForensicsSummary(record.forensicsSummary),
   }
 }
 
@@ -142,6 +160,8 @@ function toHistorySafe(result: AnalysisResult): AnalysisResult {
     imageStoredAt,
     imageDeletedAt,
     privacyMessage,
+    reverseSearchSummary,
+    forensicsSummary,
   } = result
   return {
     id,
@@ -156,6 +176,9 @@ function toHistorySafe(result: AnalysisResult): AnalysisResult {
     imageStoredAt: imageStoredAt ?? null,
     imageDeletedAt: imageDeletedAt ?? null,
     privacyMessage,
+    // Safe scalar summaries only — raw EXIF/heatmaps are never persisted here.
+    reverseSearchSummary: normalizeReverseSearchSummary(reverseSearchSummary),
+    forensicsSummary: normalizeForensicsSummary(forensicsSummary),
   }
 }
 
@@ -385,6 +408,9 @@ export const AppStateProvider: React.FC<{
           detectionError: detection.detectionError ?? null,
           // Session-only forensics (heavy base64 heatmaps) — omitted from History.
           forensics: detection.forensics ?? null,
+          // Persisted scalar summaries (whitelisted; safe for localStorage).
+          reverseSearchSummary: toReverseSearchSummary(detection.onlineSearch),
+          forensicsSummary: toForensicsSummary(detection.forensics, file.size),
         }
         setCurrentResult(result)
         // Every completed analysis is real history (metadata only — no image).

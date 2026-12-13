@@ -26,10 +26,10 @@ from analysis_tracking import (
 )
 from config import PUBLIC_BASE_URL
 from detection import DetectionError, get_detector
-from forensics import run_forensics
+from forensics import run_forensics, summarize_forensics
 from helpers import generate_id, log_event, now_iso
 from lens_hosting import publish_for_scrappa
-from reverse_search import reverse_image_search
+from reverse_search import better_search_result, reverse_image_search
 from temp_images import (
     delete_temp_image,
     get_temp_meta,
@@ -74,7 +74,9 @@ async def analysis_dashboard(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not load your dashboard right now. Please try again.",
         ) from exc
-    return summarize_user_analyses(records, recent_limit=limit)
+    return summarize_user_analyses(
+        records, recent_limit=limit, include_forensics_summary=False
+    )
 
 
 @router.get("/analysis/history")
@@ -201,8 +203,8 @@ async def run_analysis(
     DFD-02 end-to-end: validate → temp store → detect + reverse search + forensics
     in parallel → delete.
 
-    Deepfake detection, Scrappa online search, and the forensics feature all run independently. If one fails, 
-    it does not block the other processes. The temporary image is deleted once all three parts finish. 
+    Deepfake detection, Scrappa online search, and the forensics feature all run independently. If one fails,
+    it does not block the other processes. The temporary image is deleted once all three parts finish.
     """
     uid = user["uid"]
     data = await file.read()
@@ -290,6 +292,13 @@ async def run_analysis(
             }
 
     async def _run_online_search():
+        # Upload endpoint first: no temp-host copy is made in the common case.
+        # The hosted-URL search is only published/attempted as a fallback.
+        upload_result = await reverse_image_search(
+            "", image_bytes=data, content_type=content_type, filename=filename
+        )
+        if upload_result.get("status") == "ok":
+            return upload_result
         cleanup_lens = None
         try:
             lens_url, cleanup_lens = await publish_for_scrappa(
@@ -300,10 +309,14 @@ async def run_analysis(
                 public_base_url=_public_base(request),
                 filename=filename,
             )
-            return await reverse_image_search(lens_url)
+            url_result = await reverse_image_search(lens_url)
+            return better_search_result(upload_result, url_result)
         except Exception as exc:
-            from reverse_search import ONLINE_SEARCH_DISCLAIMER
+            from reverse_search import ONLINE_SEARCH_DISCLAIMER, USER_ERROR_UNAVAILABLE
 
+            print(f"[analysis] online search prepare failed: {type(exc).__name__}")
+            if upload_result.get("status") == "empty":
+                return upload_result
             return {
                 "status": "error",
                 "total_count": 0,
@@ -311,7 +324,7 @@ async def run_analysis(
                 "visual_count": 0,
                 "related_count": 0,
                 "results": [],
-                "error": f"Online search could not prepare the image URL: {exc}",
+                "error": USER_ERROR_UNAVAILABLE,
                 "disclaimer": ONLINE_SEARCH_DISCLAIMER,
             }
         finally:
@@ -343,6 +356,18 @@ async def run_analysis(
     search_ok = online_search.get("status") in {"ok", "empty"}
     forensics_ok = bool(forensics_out)
 
+    # Persistable summaries: counts come from the already-normalized search
+    # payload (total = exact + visual; related kept separate) and forensics
+    # scalars are whitelisted by summarize_forensics() (no EXIF/heatmaps).
+    reverse_search_summary = {
+        "status": online_search.get("status"),
+        "totalCount": online_search.get("total_count"),
+        "exactCount": online_search.get("exact_count"),
+        "visualCount": online_search.get("visual_count"),
+        "relatedCount": online_search.get("related_count"),
+    }
+    forensics_summary = summarize_forensics(forensics_out, file_size=len(data))
+
     if not detection_ok and not search_ok and not forensics_ok:
         complete_analysis_request(
             request_id,
@@ -351,6 +376,8 @@ async def run_analysis(
             reverse_search_status=online_search.get("status"),
             forensics_status="ok" if forensics_ok else "failed",
             diagnostic_error=detection_out.get("diagnostic"),
+            reverse_search_summary=reverse_search_summary,
+            forensics_summary=forensics_summary,
         )
         try:
             log_event(
@@ -414,6 +441,8 @@ async def run_analysis(
             verdict=detection.verdict,
             verdict_label=detection.verdict_label,
             summary=detection.summary,
+            reverse_search_summary=reverse_search_summary,
+            forensics_summary=forensics_summary,
         )
         result_payload = {
             "id": result_id,
@@ -455,6 +484,8 @@ async def run_analysis(
             reverse_search_status=online_search.get("status"),
             forensics_status="ok" if forensics_ok else "failed",
             diagnostic_error=detection_out.get("diagnostic"),
+            reverse_search_summary=reverse_search_summary,
+            forensics_summary=forensics_summary,
         )
         try:
             log_event(

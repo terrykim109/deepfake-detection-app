@@ -7,13 +7,14 @@
         "dev": "vite",
         "build": "tsc && vite build",
         "preview": "vite preview",
-        "test": "node --experimental-strip-types --test src/pages/adminUsage.test.mjs"
+        "test": "node --experimental-strip-types --test src/pages/adminUsage.test.mjs src/state/historySummaries.test.mjs"
     },
     "dependencies": {
         "firebase": "^12.19.0",
         "react": "^18.3.0",
         "react-dom": "^18.3.0",
-        "react-router-dom": "^6.30.0"
+        "react-router-dom": "^6.30.0",
+        "zod": "^4.6.7"
     },
     "devDependencies": {
         "@types/react": "^18.3.0",
