@@ -54,11 +54,70 @@ li {margin-bottom:6px}
 </article>
 <details>
   <summary>How to verify an unfamiliar image</summary>
-  <ol id="verification-checks"></ol>
+  <ol>
+    <li>Examine the full frame before zooming. Identify what overlaps, where the light comes from, and what is in focus.</li>
+    <li>Compare like with like. Check a nearby edge, another part of the same pattern, or a second copy at the same zoom. Compression and resizing can erase details throughout an image.</li>
+    <li>Search for the image or a distinctive crop. Open the pages with matches and compare dates, credits, and captions. An earlier copy may show what changed or reveal that the image was shared with the wrong story.</li>
+    <li>Check Content Credentials if available. They can document the file’s history, and a missing credential leaves that history unverified. <a href="https://c2pa.org/faqs/">C2PA FAQ</a></li>
+  </ol>
 </details>
 </main>
-<script src="content.js"></script>
 <script>
+const lessons = [
+  {name:'Faces', subject:'Portrait of a smiling woman', pictures:['face.jpg','face.png'], clues:[
+    ['Cheek texture', [73,31], [73,28], 'Compare the cheek on the right side of each image. Fine detail looks softer in the edit.', 'Look for an abrupt texture change between nearby areas in focus. Retouching and soft light can also smooth skin.'],
+    ['Hair over the shoulder', [19,51], [19,51], 'Compare the loose strands where the hair crosses the shoulder. The edited hair looks more grouped together.', 'Follow fine strands across an edge. If several abruptly blend together, check for editing, motion blur, or shallow focus.']
+  ]},
+  {name:'Pets', subject:'Small dog on a carpet', pictures:['pet.jpg','pet.png'], clues:[
+    ['Forehead tufts', [72,12], [73,12], 'Compare the shape and direction of the curved white tufts above the eyes.', 'Look for nearly identical shapes or sudden changes in the direction of fur. Grooming can create similar patterns.'],
+    ['Cheek fur', [83,53], [81,53], 'Compare individual strands on the right side of the image. The edit blends some strands into a smoother patch.', 'Look for texture that changes abruptly across areas at a similar distance from the camera. Soft focus can also hide fine fur.']
+  ]},
+  {name:'Scenery', subject:'Wooded valley under a cloudy sky', pictures:['scene.jpg','scene.png'], clues:[
+    ['Branches against the sky', [87,41], [87,41], 'Trace the thin branches reaching in from the right. Compare where their tips taper and disappear.', 'Look for branches that stop abruptly or join in an unexpected place. Overlapping leaves, haze, and focus can hide real branches.'],
+    ['Distant treeline', [74,58], [74,58], 'Compare the outline of the orange treetops on the distant ridge. Look for changes in the small peaks along the skyline.', 'Compare the shapes and spacing of nearby trees. Unusually exact repeats are worth checking against another copy of the photo.']
+  ]},
+  {name:'Food & Objects', subject:'Dinner table with ridged plates', pictures:['original.jpeg','edited-subtle.png'], clues:[
+    ['Rim beside the vegetables', [55,65], [56,65], 'Follow the right edge of the foreground plate. Compare the spacing and shape of the small grooves beside the greens.', 'Look for a local break in a repeated pattern. Check whether glare or camera angle could explain it.'],
+    ['Food edges', [32,71], [29,69], 'Follow the boundary between the food and the plate. Compare where small shapes, highlights, and edges change between versions.', 'Look for edges that blend into a nearby surface unexpectedly. Sauces, shadows, and blur can also soften boundaries.']
+  ]}
+];
+const portraitSource = ['MIT Media Lab · Detect DeepFakes','https://www.media.mit.edu/projects/detect-fakes/overview/'];
+const geometrySource = ['Hany Farid · Lighting, shadows and reflections','https://contentauthenticity.org/blog/photo-forensics-from-lighting-shadows-and-reflections'];
+const lessonNotes = [
+  [
+    ['Compare both cheeks and the skin beside the nose at the same zoom. If fine texture stops sharply in a patch while nearby details stay sharp, look for a higher-quality copy. Local smoothing can be deliberate retouching as well as an AI edit.', portraitSource],
+    ['Trace a strand from the head toward the shoulder and check whether it disappears behind something or simply blends into a broad streak. In this pair the strand grouping changes. On its own, a soft hair edge is weak evidence.', portraitSource]
+  ],
+  [
+    ['Pick one tuft and compare its curve, tip, and surrounding fur with the next tuft. Similar curls are common. Exact matches across several small details are more worth checking. This pair illustrates changed tuft shapes, rather than an exact repeated patch.', null],
+    ['Compare the fur immediately below both eyes with fur nearer the edges of the face. Check whether sharp whiskers or nearby strands continue into the soft patch. If all details at that depth soften together, focus is a plausible explanation.', null]
+  ],
+  [
+    ['Start at the thicker branch on the right and follow each twig outward. A twig can vanish behind leaves or become hard to see against a bright sky. If a segment ends in open sky, compare the same spot against a sharper copy before drawing a conclusion.', null],
+    ['Use the orange trees and the dark evergreens as landmarks. Compare the entire ridge shape before looking for repeated clusters. For another scene with still water, match recognizable points on the shore to their reflections. Ripples and viewpoint affect the comparison. This pair illustrates treeline changes.', geometrySource]
+  ],
+  [
+    ['Compare the suspect grooves with the neighboring grooves on the same rim. Perspective can make spacing tighten gradually. A sudden change across a few grooves is a spot to check against another copy. The overall oval remains intact in this example.', geometrySource],
+    ['Trace the edge of a piece of food and check where sauce, a shadow, or another ingredient overlaps it. For a separate check on another image, compare shadows from nearby objects lit by the same source. Multiple lights can cast shadows in different directions. This pair illustrates changes in edge detail, with no claim of a lighting mismatch.', geometrySource]
+  ]
+];
+const extraFaceChecks = [
+  ['Eyes and eyebrows', [59,23], [59,23],
+    'Zoom in on both eyes. Follow the eyelid and lash line, then check whether the shadows around the eyebrows fit the light on the nose and cheeks.',
+    'A sharp break where lashes meet skin or a shadow that conflicts with other facial shadows deserves a closer look. Head angle, makeup, and uneven lighting can account for differences between the eyes.'],
+  ['Reflections in the eyes', [66,22], [67,22],
+    'Look for the bright spots reflected in the eyes. If both are sharp enough, check whether their shapes and positions make sense for the same lighting setup.',
+    'A window or lamp can leave a recognizable reflection in both eyes. Multiple lights, gaze angle, or low resolution can make them appear different. Skip this check when the reflections are too small to see.'],
+  ['Forehead, smile lines, and skin marks', [60,17], [60,16],
+    'Follow forehead creases and smile lines where they are visible. Check for a line, freckle, or patch of pores that stops abruptly at a sharp texture boundary.',
+    'A smile naturally deepens creases around the mouth, and a forehead can be smoother than a cheek. A localized seam is worth checking for retouching or compositing. Wrinkles and freckles themselves are normal.'],
+  ['Lips and teeth', [59,35], [59,35],
+    'Trace the lip edge and look at where the teeth meet the lips and the shadow inside the mouth. Look for tooth shapes that merge into the lip or repeat with the same outline.',
+    'Crowded teeth, glare, and compression can hide gaps. Check whether the boundary still looks wrong at ordinary size and in a higher-quality copy.'],
+  ['Jaw, ear, and earring', [77,35], [78,35],
+    'Follow the jaw toward the ear. Look where the ear, earring, and hair overlap. Check for a sudden seam, an earring that blends into skin, or a new texture along the jaw.',
+    'A shadow or a strand in front of an earring can hide its edge. A visible boundary error can suggest compositing or retouching. Check the source before attributing it to AI.']
+];
 const nav = document.querySelector('nav');
 const images = [...document.querySelectorAll('.frame img')];
 const next = document.getElementById('next');
@@ -107,6 +166,80 @@ animate.addEventListener('click', () => {
     switches += 1;
   }, 900);
 });
+const inspection = [
+  [
+    'Zoom in on the cheek and nearby skin at the same distance from the camera. A small, sharply bounded patch with missing texture while nearby fine details stay crisp can suggest local editing. Smooth skin throughout the image is a weak clue.',
+    'Follow individual hairs across the shoulder. Check whether they taper, continue behind clothing, or dissolve into a flat patch without a visible overlap. A local break in otherwise sharp detail deserves a closer look.'
+  ],
+  [
+    'Trace a fur tuft from base to tip. Check nearby tufts for a near-exact repeat of the outline and individual strands. Ordinary curls can look similar, so look for several matching details before suspecting duplication.',
+    'Inspect the fur below the eye and compare it with adjacent fur at the same depth. A localized smear that also interrupts a sharp whisker is more suspicious than uniform softness across the face.'
+  ],
+  [
+    'Trace a branch from a thicker stem toward its tip. Look for connections that appear to change direction or merge where the branches should be separate. Check for overlaps and bright sky before treating a disappearing twig as evidence.',
+    'Scan the ridge for groups of trees with the same silhouette and the same spacing between peaks. Several matching details together are more informative than two trees of the same shape.'
+  ],
+  [
+    'Follow the entire rim before zooming in. Check for a few grooves that suddenly merge or change spacing while the rim and adjacent grooves remain sharp. Glare and perspective can also change how the pattern looks.',
+    'Trace the edge where the food meets the plate. Check whether an edge disappears into an unrelated surface while nearby edges remain sharp. First account for a shadow, sauce, or an overlapping ingredient.'
+  ]
+];
+extraFaceChecks.forEach(([title, originalPoint, editedPoint, instruction, interpretation], index) => {
+  lessons[0].clues.push([title, originalPoint, editedPoint, '', '']);
+  inspection[0].push(instruction);
+  lessonNotes[0].push([
+    interpretation + ' This zoom shows where to inspect. It does not mark a confirmed defect in this practice photo.',
+    index === 1 ? geometrySource : index === 0 || index === 2 ? portraitSource : null
+  ]);
+});
+const categoryChecks = [
+  [
+    ['Check which details share the same lighting.', 'Start with the nose shadow and the brighter side of the face. Check whether the cheeks, eyelids, and neck fit that setup. Reflected light or a second lamp can explain an apparent mismatch.'],
+    ['Follow a boundary through several points.', 'Inspect the jaw, hairline, and ear at normal size, then zoom. A continuous seam that crosses several details is more informative than a single blurry spot.'],
+    ['Compare texture at similar distances.', 'Compare neighboring skin with similar lighting and focus. Look for a sudden change in grain or detail across a narrow boundary. Makeup and retouching can also change skin texture.']
+  ],
+  [
+    ['Count connections before counting limbs.', 'Trace each visible paw back to a leg and body. Consider whether long fur, an overlap, or another animal hides part of the connection.'],
+    ['Check markings across folds and overlaps.', 'Follow a stripe or patch toward an ear, collar, or folded leg. A marking can vanish naturally behind an object. A repeated patch with the same outline and neighboring strands is worth a closer look.'],
+    ['Compare blur in nearby details.', 'Check whiskers, fur, and a collar edge in the same area. Blur across all three may come from movement or focus. A sharp change limited to one small area is worth checking in a higher-quality copy.']
+  ],
+  [
+    ['Compare groups of details.', 'A row of trees can look repetitive. Compare several features together, such as the spacing of branches, the crown outline, and bright gaps. Nearly identical groups are more informative than similar individual trees.'],
+    ['Check shadows on comparable surfaces.', 'Look at objects on the same stretch of ground. Compare the direction of their shadows while accounting for slopes, uneven ground, and separate light sources.'],
+    ['Match landmarks in reflections.', 'For a still pond or mirror-like window, match several recognizable points to their reflections. Ripples, waves, and an angled surface make a simple visual comparison less reliable.']
+  ],
+  [
+    ['Trace the outline before zooming.', 'Follow a plate rim, cup handle, or fork from end to end. Check whether a missing section is hidden behind another object or really ends in open space.'],
+    ['Read text across the whole object.', 'Follow each line on packaging or signage. Look for letter strokes that merge with a border or change shape partway through the same word. Glare, curved packaging, and compression can make readable lettering look strange.'],
+    ['Check contact with the surface.', 'Look where a glass meets the table or food rests on a plate. Check whether the base, shadow, and overlap fit together. Transparent glass can bend light and produce shapes that are easy to misread.']
+  ]
+];
+const additionalZoomPoints = [
+  [[69,91], [66,38], [53,59]],
+  [[72,58], [16,72], [24,84]],
+  [[38,64], [27,78], [84,78]]
+];
+additionalZoomPoints.forEach((points, index) => {
+  const categoryIndex = index + 1;
+  points.forEach((point, checkIndex) => {
+    const [title, guidance] = categoryChecks[categoryIndex][checkIndex];
+    lessons[categoryIndex].clues.push([title, point, point, '', '']);
+    inspection[categoryIndex].push(guidance);
+    lessonNotes[categoryIndex].push([
+      'Use this area to practice the check. The zoom marks where to look. Some checks, such as reading a label or comparing a reflection, depend on whether that detail is visible.',
+      null
+    ]);
+  });
+});
+const faceObservations = [
+  'The cheek on the right looks softly graded. There is no distinct border around the smooth area, so from this photo alone it is a weak clue. With the original visible, compare the cheek near the ear: the small dark skin mark is less apparent in the edit.',
+  'Look just above the gray shoulder on the left. The hair forms broad, smooth bands with a few fine strands at the edge. The original shows more loose strands across the shoulder. In one photo, look for a sudden loss of strand detail while the clothing beside it stays sharp.',
+  'The lashes follow the eyelids and the eyebrows sit above them. There is no clear break here. Use this stop to learn what a continuous edge looks like, then look for lashes that abruptly end in a smooth patch in another image.',
+  'The eyes are visible, but the bright spots are too small to confidently trace back to a light source. Leave this check inconclusive. A sharper portrait with a recognizable window reflection would make a better test.',
+  'The forehead looks fairly smooth, and creases beside the mouth follow the smile. There is no clear seam cutting across those lines. Suspicion would increase if a crease stopped precisely where the surrounding skin texture changed.',
+  'The smile has a visible lip edge and several separate tooth outlines. There is no clear tooth-to-lip merge here. A blurry gap alone would be weak evidence. Look for an edge that joins two shapes that should stay separate.',
+  'The earring reads as a small bright point on the ear, with hair around it. The visible jaw edge follows the face into shadow. There is no clear cutout seam here. Look for a sharp change in texture running along the jaw that persists beyond the shadow.'
+];
 let category = 0;
 let step = -1;
 function render() {
@@ -132,9 +265,8 @@ function render() {
   };
   document.getElementById('heading').textContent = clue ? `Clue ${step + 1} of ${lesson.clues.length} · ${generalTitles[clue[0]] ?? clue[0]}` : lesson.name;
   document.getElementById('detail').textContent = clue ? inspection[category][step] : 'Start with the full photo, then reveal the first clue.';
-  const [decision, sourceId] = (clue && lessonNotes[category][step]) || ['', null];
-  const reference = sourceLinks[sourceId];
-  document.getElementById('decision').textContent = decision;
+  const [decision, reference] = clue ? lessonNotes[category][step] : ['', null];
+  document.getElementById('decision').textContent = decision.replace(/(?:In this pair|This pair illustrates|The overall oval remains intact|Use this area to practice|The zoom marks|This zoom shows|It does not mark)[^.]*\.\s*/g, '').replace('Use the orange trees and the dark evergreens as landmarks.', 'Use distinctive trees or features as landmarks.');
   const source = document.getElementById('source');
   source.hidden = !reference;
   if (reference) {
@@ -147,8 +279,7 @@ function render() {
   next.textContent = !clue ? 'Reveal first clue' : step + 1 < lesson.clues.length ? 'Next clue' : 'Replay lesson';
   reset.disabled = !clue;
   animate.disabled = !clue;
-  const checks = lesson.clues.slice(-3).map(([title], index) => {
-    const description = inspection[category][lesson.clues.length - 3 + index];
+  const checks = categoryChecks[category].map(([title, description]) => {
     const item = document.createElement('li');
     const label = document.createElement('strong');
     label.textContent = title + ' ';
@@ -182,17 +313,6 @@ compare.addEventListener('click', () => {
 });
 next.addEventListener('click',() => {step = step + 1 < lessons[category].clues.length ? step + 1 : -1; render();});
 reset.addEventListener('click',() => {step = -1; render(); next.focus();});
-for (const [instruction, reference] of verificationChecks) {
-  const item = document.createElement('li');
-  item.textContent = instruction;
-  if (reference) {
-    const link = document.createElement('a');
-    link.textContent = reference[0];
-    link.href = reference[1];
-    item.append(' ', link);
-  }
-  document.getElementById('verification-checks').append(item);
-}
 render();
 </script>
 </html>

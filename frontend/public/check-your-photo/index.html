@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check Your Photo</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#111a26;color:#eef3f8;font:1rem/1.55 system-ui,sans-serif}
+main {max-width:1000px;margin:auto;padding:24px 16px 48px}
+h1,h2,h3,p {margin:0 0 10px}
+h2 {margin-top:30px;font-size:1.25rem}
+h3 {font-size:1rem}
+a {color:#a8e7df}
+button,select,input[type=range] {font:inherit}
+button {padding:8px 13px;border:1px solid #6e879d;border-radius:8px;background:#202f40;color:inherit;cursor:pointer}
+button[aria-pressed=true] {background:#86ded6;color:#10242a;border-color:#86ded6}
+button:focus-visible,input:focus-visible,summary:focus-visible,[tabindex]:focus-visible {outline:3px solid #fff;outline-offset:3px}
+.card {padding:14px 16px;margin-top:12px;background:#1b2939;border-radius:10px}
+.notice {border-left:4px solid #f2c14e;background:#2a2a1f}
+.drop {display:block;padding:26px;border:2px dashed #6e879d;border-radius:12px;text-align:center;cursor:pointer}
+.drop.over {border-color:#86ded6;background:#18323a}
+.row {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.viewer {max-height:560px;overflow:auto;background:#090e14;border-radius:8px;border:1px solid #2f4257}
+.viewer canvas {display:block}
+.viewer.pixel canvas {image-rendering:pixelated}
+dl {display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0}
+dt {color:#a9bccd}
+dd {margin:0;overflow-wrap:anywhere}
+.tag {display:inline-block;padding:1px 8px;border-radius:99px;font-size:.8rem;font-weight:650;margin-right:6px;vertical-align:1px}
+.strong {background:#1d4d3f;color:#9df0cf}
+.mixed {background:#4d4320;color:#ffe08a}
+.weak {background:#4a2a2a;color:#ffb4b4}
+ul,ol {padding-left:22px;margin:6px 0}
+li {margin-bottom:7px}
+small,.muted {color:#a9bccd}
+[hidden] {display:none !important}
+</style>
+<main>
+  <h1>Check Your Photo</h1>
+  <p>Add the image you are unsure about. Everything below runs in your browser: the image is not uploaded anywhere. These views help you look more carefully. <strong>They cannot tell you whether an image is real.</strong></p>
+
+  <section class="card notice" aria-labelledby="honest">
+    <h2 id="honest" style="margin-top:0">Be honest about what looking can do</h2>
+    <p>In a controlled 2026 study reported by UNSW, people were overconfident when judging AI faces, and the researchers cautioned against relying on older rendering flaws. A University of Florida study reported that people performed near chance on still faces, while the tested software did better on still images. Both were lab studies with specific image sets, so treat them as a reason for caution, not as a rule for every image.
+      <a href="https://www.unsw.edu.au/newsroom/news/2026/02/humans-overconfident-telling-AI-faces-real-faces-people-fake" target="_blank" rel="noopener noreferrer">UNSW</a> ·
+      <a href="https://news.ufl.edu/2026/02/deepfake-detection/" target="_blank" rel="noopener noreferrer">University of Florida</a></p>
+    <p style="margin:0">So: use these views to notice things, then <a href="#source-check">check where the image came from</a>. That step is usually more reliable than your eyes.</p>
+  </section>
+
+  <h2>1. Add your image</h2>
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="image/*" hidden>
+    <strong>Choose an image</strong> or drop it here<br>
+    <small>JPEG, PNG, WebP or similar. Stays on your device.</small>
+  </label>
+  <p id="error" role="alert" class="muted"></p>
+
+  <div id="workspace" hidden>
+    <h2>2. What the file itself says</h2>
+    <div class="card"><dl id="facts"></dl><p id="facts-note" class="muted" style="margin:10px 0 0"></p></div>
+
+    <h2>3. Look closer</h2>
+    <div class="row" role="group" aria-label="View">
+      <button type="button" data-view="original" aria-pressed="true">Original</button>
+      <button type="button" data-view="detail" aria-pressed="false">Fine-detail view</button>
+      <button type="button" data-view="ela" aria-pressed="false">Re-save difference (ELA)</button>
+      <label>Zoom <input type="range" id="zoom" min="1" max="8" step="0.5" value="1" aria-label="Zoom level"> <output id="zoom-out">1×</output></label>
+      <label id="gain-wrap" hidden>Boost <input type="range" id="gain" min="5" max="60" step="5" value="20" aria-label="Difference boost"> <output id="gain-out">20×</output></label>
+    </div>
+    <div class="viewer" id="viewer" tabindex="0" aria-label="Image viewer. Scroll to move around when zoomed in."><canvas id="canvas"></canvas></div>
+    <div class="card" id="view-help" aria-live="polite"></div>
+
+    <h2>4. What to look for</h2>
+    <p class="muted">Each clue is labelled by how much it should count. A clue never proves anything alone.</p>
+    <div class="card"><div id="clues"></div></div>
+  </div>
+
+  <h2 id="source-check">5. Check the source (do this even if the image looks fine)</h2>
+  <div class="card">
+    <ol>
+      <li><strong>Stop</strong> before sharing or believing it. Strong emotion is a reason to slow down.</li>
+      <li><strong>Investigate the source.</strong> Who posted it first, and what else have they posted? A caption alone is not evidence.</li>
+      <li><strong>Find better coverage.</strong> Do reliable outlets or the people shown report the same event?</li>
+      <li><strong>Trace it to the original.</strong> Run a reverse image search (for example Google Lens or TinEye) and open the matches. Compare dates, credits and captions, and look for an earlier or higher-quality copy. A search shows copies that are indexed; it cannot prove the earliest copy that exists.</li>
+    </ol>
+    <p>Method: <a href="https://hapgood.us/2019/06/19/sift-the-four-moves/" target="_blank" rel="noopener noreferrer">SIFT, by Mike Caulfield</a> · <a href="https://guides.library.georgetown.edu/writ1150tarsa/sift" target="_blank" rel="noopener noreferrer">Georgetown Library guide</a></p>
+  </div>
+
+  <h2>6. If a detector gave you an answer</h2>
+  <div class="card">
+    <p>A detector's score is a signal to investigate, not a verdict. It can be wrong in both directions, and compression, resizing and screenshots can change what it sees. Treat it like one witness and combine it with the source check above.</p>
+  </div>
+
+  <details class="card">
+    <summary>Sources, limits and when this was checked</summary>
+    <ul>
+      <li><a href="https://doi.org/10.1111/bjop.70063" target="_blank" rel="noopener noreferrer">Dunn et al., British Journal of Psychology (2026)</a>: in a controlled task, StyleGAN2 faces were more average than the real faces tested. This is not a general test for current AI faces.</li>
+      <li><a href="https://arxiv.org/abs/2606.28510" target="_blank" rel="noopener noreferrer">Generative AI literacy training study (preprint, June 2026)</a>: 32 intelligence analysts gained about nine percentage points from a 72% baseline after a 30-minute lesson, mostly by recognising real images. Not yet peer reviewed.</li>
+      <li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12606254/" target="_blank" rel="noopener noreferrer">Royal Society Open Science (Nov 2025)</a>: brief training helped on StyleGAN3 faces; long-term effect not established.</li>
+      <li><a href="https://www.media.mit.edu/projects/detect-fakes/overview/" target="_blank" rel="noopener noreferrer">MIT Media Lab, Detect DeepFakes</a>: examples about face-manipulation video (skin texture, lighting on the face).</li>
+      <li><a href="https://contentauthenticity.org/blog/photo-forensics-from-lighting-shadows-and-reflections" target="_blank" rel="noopener noreferrer">Hany Farid on shadows and reflections</a>: geometric checks that need identifiable matching points.</li>
+    </ul>
+    <p class="muted">Source links were last checked on 30 November 2026. Research on AI images changes quickly, so older tips may stop working as generators improve. The views above use standard image processing in your browser and are not the same analysis as the app's detector.</p>
+  </details>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const canvas = $('canvas');
+const ctx = canvas.getContext('2d', {willReadFrequently: true});
+const MAX_PIXELS = 12_000_000;
+let bitmap = null, file = null, view = 'original';
+const cache = {};
+
+const CLUES = [
+  ['strong', 'Where it came from', 'Reverse image search and the poster’s history beat any visual clue. See step 5.'],
+  ['strong', 'Shadows that should meet', 'Cast shadows from different objects should all trace back toward one light source, and a flat mirror shows each point at a matching spot. This only works when you can identify matching points. If you can, mismatches are meaningful. (Farid)'],
+  ['mixed', 'Skin, hair and fine texture', 'Zoom in on cheeks, forehead, hairlines and fabric. Skin that is unusually smooth or hair that merges into the background can be a flag, but heavy retouching, filters and compression cause the same look in real photos. Modern generators can render texture convincingly.'],
+  ['mixed', 'Lighting on faces and objects', 'Check that highlights, shadows and the colour of light agree across people and objects in the same scene. Mismatches can come from compositing, but flash, mixed lighting and editing apps also produce them.'],
+  ['mixed', 'Edges, overlaps and repeats', 'Trace where objects touch or overlap, and look for patterns that repeat exactly (copied regions). Real scenes can repeat too, such as tiles or crowds.'],
+  ['weak', 'Hands, teeth, ears, text, jewellery', 'These were common flaws in older generators, and still worth a glance. Do not clear an image because they look right: researchers caution that older flaws are becoming unreliable.'],
+  ['weak', 'It looks too perfect', 'In one controlled study, AI-generated faces looked more average than the real faces tested, and the UNSW researchers described unusual symmetry in their examples. That is a hint from one image set, not a test, and polished studio or retouched photos can look the same way.'],
+  ['weak', 'Compression noise in the ELA view', 'Uneven brightness can come from editing, but also from different compression history, resizing, text, sharp edges and re-saving. AI-generated images are not reliably exposed by ELA.']
+];
+const TAG = {strong: 'Counts for more', mixed: 'Weak to moderate', weak: 'Unreliable alone'};
+$('clues').replaceChildren(...CLUES.map(([level, title, text]) => {
+  const div = document.createElement('div');
+  const h = document.createElement('h3');
+  const tag = document.createElement('span');
+  tag.className = 'tag ' + level;
+  tag.textContent = TAG[level];
+  h.append(tag, title);
+  const p = document.createElement('p');
+  p.textContent = text;
+  div.append(h, p);
+  return div;
+}));
+
+const HELP = {
+  original: 'Zoom in and move around slowly. Look at edges, overlaps, textures, shadows and any text. Compare a few places at the same zoom before deciding anything stands out.',
+  detail: 'This brightens fine edges and noise and hides colour. Areas with a very different texture from their surroundings can be worth a second look. Smoothing filters, sharpening, resizing and noise reduction also change it, and plain sky or walls always look flat. It cannot tell editing from AI generation.',
+  ela: 'This re-saves your image as a JPEG at quality 90 and shows how much each area changed. Edited areas sometimes change by a different amount than their surroundings, but so do sharp edges, text, and any image that was resized, filtered or saved several times. It is most meaningful for a JPEG that has been saved only once or twice, and is not meaningful for PNG files or screenshots. A bright area is a question to ask, not evidence of editing.'
+};
+
+function setView(next) {
+  view = next;
+  document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === next)));
+  $('gain-wrap').hidden = next !== 'ela';
+  $('view-help').textContent = HELP[next];
+  draw();
+}
+document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+
+function applyZoom() {
+  const z = Number($('zoom').value);
+  $('zoom-out').textContent = z + '×';
+  const fit = Math.min(canvas.width, $('viewer').clientWidth - 2);
+  canvas.style.width = (fit * z) + 'px';
+  $('viewer').classList.toggle('pixel', z >= 3);
+}
+$('zoom').addEventListener('input', applyZoom);
+$('gain').addEventListener('input', () => { $('gain-out').textContent = $('gain').value + '×'; if (view === 'ela') draw(); });
+
+function gray(data, w, h) {
+  const g = new Float32Array(w * h);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  return g;
+}
+
+async function draw() {
+  if (!bitmap) return;
+  const w = bitmap.width, h = bitmap.height;
+  canvas.width = w; canvas.height = h;
+  if (view === 'original') {
+    ctx.drawImage(bitmap, 0, 0);
+  } else if (view === 'detail') {
+    ctx.drawImage(bitmap, 0, 0);
+    const img = ctx.getImageData(0, 0, w, h);
+    const g = gray(img.data, w, h);
+    const out = img.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const c = g[i];
+      const n = (g[y > 0 ? i - w : i] + g[y < h - 1 ? i + w : i] + g[x > 0 ? i - 1 : i] + g[x < w - 1 ? i + 1 : i]) / 4;
+      const v = Math.max(0, Math.min(255, 128 + (c - n) * 6));
+      out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = v;
+      out[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  } else {
+    if (w * h > MAX_PIXELS) {
+      $('view-help').textContent = 'This image is too large for the re-save view in the browser. Try a smaller copy.';
+      ctx.drawImage(bitmap, 0, 0);
+      return applyZoom();
+    }
+    if (!cache.resaved) {
+      const tmp = new OffscreenCanvas(w, h);
+      tmp.getContext('2d').drawImage(bitmap, 0, 0);
+      const blob = await tmp.convertToBlob({type: 'image/jpeg', quality: 0.9});
+      const re = await createImageBitmap(blob);
+      const c2 = new OffscreenCanvas(w, h).getContext('2d', {willReadFrequently: true});
+      c2.drawImage(re, 0, 0);
+      cache.resaved = c2.getImageData(0, 0, w, h);
+    }
+    ctx.drawImage(bitmap, 0, 0);
+    const base = ctx.getImageData(0, 0, w, h);
+    const gain = Number($('gain').value);
+    const a = base.data, b = cache.resaved.data;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      const v = Math.min(255, d * gain);
+      a[i] = a[i + 1] = a[i + 2] = v;
+      a[i + 3] = 255;
+    }
+    ctx.putImageData(base, 0, 0);
+  }
+  applyZoom();
+}
+
+function sniff(bytes) {
+  const s = (from, text) => [...text].every((ch, i) => bytes[from + i] === ch.charCodeAt(0));
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'JPEG';
+  if (s(1, 'PNG')) return 'PNG';
+  if (s(0, 'GIF8')) return 'GIF';
+  if (s(0, 'RIFF') && s(8, 'WEBP')) return 'WebP';
+  if (s(4, 'ftyp')) return 'HEIF/AVIF family';
+  return 'Unrecognised';
+}
+function hasText(bytes, text) {
+  const needle = [...text].map((c) => c.charCodeAt(0));
+  outer: for (let i = 0; i <= bytes.length - needle.length; i++) {
+    for (let j = 0; j < needle.length; j++) if (bytes[i + j] !== needle[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+function row(dl, k, v) {
+  const dt = document.createElement('dt'); dt.textContent = k;
+  const dd = document.createElement('dd'); dd.textContent = v;
+  dl.append(dt, dd);
+}
+
+async function load(f) {
+  $('error').textContent = '';
+  if (!f || !f.type.startsWith('image/')) { $('error').textContent = 'That does not look like an image file.'; return; }
+  if (f.size > 40 * 1024 * 1024) { $('error').textContent = 'That file is over 40 MB. Please try a smaller copy.'; return; }
+  try {
+    const next = await createImageBitmap(f);
+    bitmap = next; file = f; delete cache.resaved;
+  } catch {
+    $('error').textContent = 'The browser could not open that image.'; return;
+  }
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const kind = sniff(bytes);
+  const dl = $('facts'); dl.replaceChildren();
+  row(dl, 'File name', f.name);
+  row(dl, 'Format (from file contents)', kind + (f.type && !f.type.toLowerCase().includes(kind.toLowerCase().split('/')[0]) ? ` (labelled ${f.type})` : ''));
+  row(dl, 'Size', (f.size / 1024).toFixed(0) + ' KB');
+  row(dl, 'Dimensions', bitmap.width + ' × ' + bitmap.height + ' pixels');
+  const exif = kind === 'JPEG' ? hasText(bytes.subarray(0, 200000), 'Exif') : null;
+  row(dl, 'Camera/edit metadata (EXIF)', exif === null ? 'Not checked for this format' : exif ? 'Present in the file' : 'Not found');
+  $('facts-note').textContent = 'Missing metadata proves nothing: screenshots, messaging apps and social platforms commonly remove it, and so do editing tools. Present metadata can be edited too. Very small or round-number dimensions can mean the file was resized or re-shared, which weakens every pixel-level check below.';
+  $('workspace').hidden = false;
+  $('zoom').value = 1;
+  setView('original');
+  parent.postMessage({type: 'spot-difference-loaded'}, '*');
+}
+
+$('file').addEventListener('change', (e) => load(e.target.files[0]));
+const drop = $('drop');
+['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', (e) => load(e.dataTransfer.files[0]));
+drop.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('file').click(); });
+
+</script>
+</html>
