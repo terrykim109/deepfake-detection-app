@@ -2,7 +2,7 @@ import React from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { hasManipulationScore, useAppState } from '../state/AppState'
-import { ArrowLeftIcon, Button, VerdictBadge } from '../components/ui'
+import { ArrowLeftIcon, Button, PrinterIcon, VerdictBadge } from '../components/ui'
 import { cx } from '../components/ui/cx'
 import type { AnalysisResult } from '../data/mock'
 
@@ -189,6 +189,20 @@ export const ResultDetail: React.FC = () => {
         <Button variant="link" size="sm" onClick={() => navigate('/history')}>
           <ArrowLeftIcon aria-hidden="true" />
           Back to results
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            // Expand collapsed forensic sections so the printout is complete.
+            document.querySelectorAll<HTMLDetailsElement>('.detail-sub').forEach((el) => {
+              el.open = true
+            })
+            window.print()
+          }}
+        >
+          <PrinterIcon aria-hidden="true" />
+          Print / Save PDF
         </Button>
       </div>
 
