@@ -43,6 +43,8 @@ export interface Detection {
   summary: string;
   /** Optional server-issued id / privacy fields from /analysis/run */
   id?: string;
+  /** Server-assigned history name: the upload's file name, "(n)"-suffixed if already used. */
+  fileName?: string;
   provider?: string;
   imageDeleted?: boolean;
   imageStoredAt?: string | null;
