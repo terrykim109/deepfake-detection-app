@@ -178,6 +178,8 @@ export interface ForensicsMetadataSummary {
 
 export interface ForensicsElaSummary {
   available: boolean
+  /** false for non-JPEG files; null for records saved before this was recorded. */
+  applicable: boolean | null
   meanError: number | null
   maxError: number | null
   jpegQuality: number | null
@@ -202,10 +204,20 @@ export interface ForensicsEdgesSummary {
   totalBlockCount: number | null
 }
 
+/** none: no credentials; valid: intact; invalid: file changed after signing;
+    unverified: a C2PA-like signature that could not be checked. */
+export type C2paStatus = 'none' | 'valid' | 'invalid' | 'unverified'
+
+/** What the credentials declare about AI: the whole image, or parts of it. */
+export type C2paAiContent = 'generated' | 'composite'
+
 export interface ForensicsC2paSummary {
   /** null for records persisted before this field existed (unknown). */
   available: boolean | null
   found: boolean
+  /** null for older records, whose `found` came from an unverified byte search. */
+  status: C2paStatus | null
+  aiContent: C2paAiContent | null
   claimGenerator: string | null
 }
 
@@ -544,6 +556,9 @@ export interface ForensicsMetadataResult {
 
 export interface ForensicsElaResult {
   available: boolean
+  /** ELA is only meaningful for JPEG files. */
+  applicable?: boolean
+  note?: string | null
   image_base64?: string
   mean_error?: number
   max_error?: number
@@ -580,8 +595,12 @@ export interface ForensicsEdgesResult {
 export interface ForensicsC2paResult {
   available?: boolean
   found: boolean
+  status?: C2paStatus
   detail: string
   claim_generator?: string | null
+  /** Who signed the credentials. Shown live only; never persisted. */
+  signer?: string | null
+  ai_content?: C2paAiContent | null
 }
 
 export interface ForensicsResult {

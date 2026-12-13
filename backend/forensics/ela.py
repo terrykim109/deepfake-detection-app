@@ -11,6 +11,14 @@ from .local_outliers import draw_outlier_outlines, local_outlier_mask
 
 BLOCK_SIZE = 16
 
+# ELA measures how a file reacts to one more round of JPEG compression, which
+# only says something about files that were JPEGs to begin with. On PNG, WebP
+# and other formats the map mostly follows texture, so it is still produced
+# (for the technical view) but marked as not applicable.
+NOT_APPLICABLE_NOTE = (
+    "Error level analysis only works on JPEG files, so it isn't meaningful for this {fmt} file."
+)
+
 
 def _diff_array(image_bytes: bytes, quality: int) -> np.ndarray:
     with Image.open(io.BytesIO(image_bytes)) as original:
@@ -48,6 +56,9 @@ def ela_block_grid(image_bytes: bytes, quality: int = 90) -> np.ndarray:
 
 def generate_ela(image_bytes: bytes, quality: int = 90) -> dict[str, Any]:
     try:
+        with Image.open(io.BytesIO(image_bytes)) as probe:
+            source_format = (probe.format or "").upper()
+        applicable = source_format in {"JPEG", "MPO"}
         diff_array = _diff_array(image_bytes, quality)
         max_error = float(diff_array.max()) if diff_array.size else 0.0
         mean_error = float(diff_array.mean()) if diff_array.size else 0.0
@@ -75,6 +86,10 @@ def generate_ela(image_bytes: bytes, quality: int = 90) -> dict[str, Any]:
 
         return {
             "available": True,
+            "applicable": applicable,
+            "note": None
+            if applicable
+            else NOT_APPLICABLE_NOTE.format(fmt=source_format or "non-JPEG"),
             "image_base64": f"data:image/png;base64,{encoded}",
             "mean_error": mean_error,
             "max_error": max_error,

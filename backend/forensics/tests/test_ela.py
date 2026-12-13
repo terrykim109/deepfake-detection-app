@@ -43,3 +43,26 @@ def test_generate_ela_on_corrupt_bytes():
 
     assert result["available"] is False
     assert "error" in result
+
+
+def _encoded(fmt: str) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (48, 48), color=(10, 120, 200)).save(buffer, format=fmt)
+    return buffer.getvalue()
+
+
+def test_generate_ela_is_applicable_to_jpeg():
+    result = generate_ela(_encoded("JPEG"))
+
+    assert result["applicable"] is True
+    assert result["note"] is None
+
+
+@pytest.mark.parametrize("fmt", ["PNG", "WEBP"])
+def test_generate_ela_marks_non_jpeg_not_applicable(fmt):
+    result = generate_ela(_encoded(fmt))
+
+    # Still computed (for the technical view), but flagged.
+    assert result["available"] is True
+    assert result["applicable"] is False
+    assert fmt in result["note"]

@@ -55,8 +55,12 @@ def detect_edges(image_bytes: bytes) -> dict[str, Any]:
         outlier_count = int(outlier_mask.sum())
         total_block_count = int(block_density.size)
 
-        normalized = cv2.normalize(magnitude, None, 0, 255, cv2.NORM_MINMAX)
-        heatmap = cv2.applyColorMap(normalized.astype(np.uint8), cv2.COLORMAP_JET)
+        # Colour per block (as noise does), so the colours show the same values
+        # the outlier outlines are computed from.
+        height, width = magnitude.shape
+        normalized = cv2.normalize(block_density, None, 0, 255, cv2.NORM_MINMAX)
+        heatmap_small = cv2.applyColorMap(normalized.astype(np.uint8), cv2.COLORMAP_JET)
+        heatmap = cv2.resize(heatmap_small, (width, height), interpolation=cv2.INTER_NEAREST)
         draw_outlier_outlines(heatmap, outlier_mask, BLOCK_SIZE)
 
         success, encoded_png = cv2.imencode(".png", heatmap)

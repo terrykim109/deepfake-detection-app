@@ -140,3 +140,90 @@
 .forensics-disclosure[open] > .forensics-disclosure__summary::before {
   transform: rotate(45deg);
 }
+
+/* ───────────── Forensics panel (Results page) ───────────── */
+.forensics-intro {
+  margin: 1rem 0 1.25rem;
+}
+
+.forensics-section .ui-alert p {
+  margin: 0;
+}
+
+.forensics-origin {
+  margin-top: 1rem;
+}
+
+.forensics-section > .forensics-hint {
+  margin: 0.75rem 0 0;
+}
+
+.forensics-maps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+
+.forensics-map {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.forensics-map__img,
+.forensics-map__empty {
+  width: 100%;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid var(--border, #cbd5e1);
+}
+
+.forensics-map__img {
+  display: block;
+  height: auto;
+}
+
+.forensics-map__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 140px;
+  padding: 1rem;
+  text-align: center;
+  font-size: 0.9rem;
+  opacity: 0.75;
+  background: rgba(127, 127, 127, 0.06);
+}
+
+.forensics-map__empty p {
+  margin: 0;
+}
+
+.forensics-map figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.forensics-map figcaption span {
+  opacity: 0.75;
+}
+
+.forensics-technical {
+  margin-top: 0.5rem;
+}
+
+.forensics-technical > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.forensics-technical__body h4 {
+  margin: 1.25rem 0 0.5rem;
+}
+
+.forensics-technical__body .forensics-result-image {
+  margin-top: 0.75rem;
+}
