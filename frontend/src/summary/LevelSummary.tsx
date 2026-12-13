@@ -177,7 +177,10 @@ export function LevelSummary({ result, previewUrl }: Props) {
   const [simulated, setSimulated] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle')
   const controllerRef = useRef<AbortController | null>(null)
-  const forensicsRef = useRef<ForensicsResult | null>(null)
+  // Reuse the forensics already loaded for the Results panel (same run that
+  // produced result.forensics) instead of re-uploading the preview; only
+  // fall back to a fresh /forensics/run when that data is absent.
+  const forensicsRef = useRef<ForensicsResult | null>(result.forensics ?? null)
   const forensicsCheckedRef = useRef(false)
   const forensicsNoticeRef = useRef('')
   const summariesRef = useRef(new Map<SummaryLevel, CachedSummary>())
@@ -216,7 +219,7 @@ export function LevelSummary({ result, previewUrl }: Props) {
     let simulatedForRequest = false
 
     try {
-      if (!forensicsCheckedRef.current && previewUrl) {
+      if (!forensicsCheckedRef.current && previewUrl && !forensicsRef.current) {
         forensicsCheckedRef.current = true
         try {
           const blob = await fetch(previewUrl, { signal: controller.signal }).then((response) => response.blob())
@@ -226,10 +229,13 @@ export function LevelSummary({ result, previewUrl }: Props) {
             forensicsRef.current = response.data.forensics
           } else {
             forensicsNoticeRef.current = FORENSICS_UNAVAILABLE
+            // Don't cache the failure: let a later generate retry the run.
+            forensicsCheckedRef.current = false
           }
         } catch {
           if (controller.signal.aborted) return
           forensicsNoticeRef.current = FORENSICS_UNAVAILABLE
+          forensicsCheckedRef.current = false
         }
       } else if (!previewUrl && !forensicsCheckedRef.current) {
         forensicsCheckedRef.current = true
