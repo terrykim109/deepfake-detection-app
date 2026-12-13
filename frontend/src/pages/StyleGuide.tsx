@@ -160,7 +160,7 @@ export const StyleGuide: React.FC = () => {
           >
             <div className="sg-row">
               <IconButton icon="/assets/icon-save.svg" label="Save result" size="sm" />
-              <IconButton icon="/assets/icon-x-octagon.svg" label="Delete" />
+              <IconButton icon={<TrashIcon />} label="Delete" />
               <IconButton icon="/assets/account-circle.svg" label="Account" size="lg" />
             </div>
           </Section>
