@@ -8,20 +8,10 @@ import {
   isLocalOnlyResultId,
   LOCAL_RESULT_ID_PREFIX,
 } from '../detection/httpDetector'
-import type { AnalysisStage, Detector, Verdict } from '../detection/detector'
-import { ANALYSIS_STAGE_LABELS } from '../detection/detector'
-import { validateUploadSelection } from '../upload/validateUpload'
-import { historyNameError, uniqueHistoryName } from './historyNames'
-
-export type SortOrder = 'newest' | 'oldest' | 'manipulated' | 'authentic'
-
-/* Result orders: verdict first, then the manipulation score in the same
-   direction, then newest. A failed run has no verdict, so it goes last. */
-const VERDICT_RANK: Record<Verdict, number> = { fake: 0, warn: 1, real: 2 }
-import { createHttpDetector, DETECTION_UNAVAILABLE_LABEL } from '../detection/httpDetector'
 import type { AnalysisStage, Detector } from '../detection/detector'
 import { ANALYSIS_STAGE_LABELS } from '../detection/detector'
 import { validateUploadSelection } from '../upload/validateUpload'
+import { historyNameError, uniqueHistoryName } from './historyNames'
 import {
   mergeHistoryRecords,
   normalizeForensicsSummary,
@@ -281,27 +271,16 @@ export const AppStateProvider: React.FC<{
     }
   }, [userId, authState.loading, changeHistory])
 
-  const allHistory = useMemo(() => {
-    // Server rows go in last so they win: a result may have been renamed on
-    // another device since this browser cached it.
-    const recordsById = new Map<string, AnalysisResult>()
-    history.forEach((row) => recordsById.set(row.id, row))
-    firebaseHistory.forEach((row) => recordsById.set(row.id, row))
-    return Array.from(recordsById.values())
-  }, [firebaseHistory, history])
+  const allHistory = useMemo(
+    // Server rows win on id collisions (see mergeHistoryRecords).
+    () => mergeHistoryRecords(history, firebaseHistory),
+    [firebaseHistory, history],
+  )
 
-  const sortedHistory = useMemo(() => {
-    const newestFirst = (a: AnalysisResult, b: AnalysisResult) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
-    if (sortOrder === 'newest') return [...allHistory].sort(newestFirst)
-    if (sortOrder === 'oldest') return [...allHistory].sort((a, b) => newestFirst(b, a))
-
-    const dir = sortOrder === 'manipulated' ? 1 : -1
-    const rank = (r: AnalysisResult) =>
-      r.verdictLabel === DETECTION_UNAVAILABLE_LABEL ? 3 : sortOrder === 'manipulated' ? VERDICT_RANK[r.verdict] : 2 - VERDICT_RANK[r.verdict]
-    return [...allHistory].sort(
-      (a, b) => rank(a) - rank(b) || dir * (b.confidence - a.confidence) || newestFirst(a, b),
-    )
-  }, [allHistory, sortOrder])
+  const sortedHistory = useMemo(
+    () => sortHistoryRecords(allHistory, sortOrder),
+    [allHistory, sortOrder],
+  )
 
   const clearAnalysis = useCallback(() => {
     revokePreview(previewUrlRef.current)

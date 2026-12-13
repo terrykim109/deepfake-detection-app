@@ -17,7 +17,6 @@ const HOME_PATHS = ['/home']
 const ANALYZE_PATHS = ['/upload', '/results']
 const HISTORY_PATHS = ['/history', '/result/']
 const LEARN_PATHS = ['/learn', '/spot-the-difference', '/check-your-photo']
-const LEARN_PATHS = ['/learn', '/spot-the-difference']
 const ABOUT_PATHS = ['/about-us']
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
