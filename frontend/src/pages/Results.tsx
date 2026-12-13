@@ -9,7 +9,6 @@ import { useAppState } from '../state/AppState'
 import { HISTORY_NAME_MAX_LENGTH } from '../state/historyNames'
 import { Button, CheckCircleIcon, InfoIcon, TextField } from '../components/ui'
 import { LevelSummary } from '../summary/LevelSummary'
-import { Button, CheckCircleIcon, InfoIcon } from '../components/ui'
 import { cx } from '../components/ui/cx'
 import '../styles/forensicsTest.css'
 
