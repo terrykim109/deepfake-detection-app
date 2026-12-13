@@ -41,8 +41,6 @@ export interface AboutContent {
   accessDescriptionSecondary: string
   tryItLabel: string
   tryItHref: string
-  membershipLabel: string
-  membershipNote: string
   accessVisible: boolean
   teamHeading: string
   teamDescription: string

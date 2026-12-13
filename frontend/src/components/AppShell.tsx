@@ -17,6 +17,8 @@ const HOME_PATHS = ['/home']
 const ANALYZE_PATHS = ['/upload', '/results']
 const HISTORY_PATHS = ['/history', '/result/']
 const LEARN_PATHS = ['/learn', '/spot-the-difference', '/check-your-photo']
+const LEARN_PATHS = ['/learn', '/spot-the-difference']
+const ABOUT_PATHS = ['/about-us']
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate()
@@ -29,6 +31,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const analyzeActive = ANALYZE_PATHS.some((p) => pathname.startsWith(p))
   const historyActive = HISTORY_PATHS.some((p) => pathname.startsWith(p))
   const learnActive = LEARN_PATHS.some((p) => pathname.startsWith(p))
+  const aboutActive = ABOUT_PATHS.some((p) => pathname.startsWith(p))
   const dashboardActive = pathname.startsWith('/dashboard')
 
   return (
@@ -107,6 +110,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </Link>
           </div>
         </div>
+        <button
+          type="button"
+          className="nav-tab"
+          aria-current={aboutActive ? 'page' : undefined}
+          onClick={() => navigate('/about-us')}
+        >
+          About
+        </button>
         {isAdmin ? (
           <button
             type="button"

@@ -229,7 +229,8 @@
 }
 .ui-score__value { font-size: clamp(40px, 3.6vw, 52px); font-weight: 700; line-height: 1; }
 .ui-score__value small { font-size: 0.4em; font-weight: 700; margin-left: 2px; }
-.ui-score__label { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; margin-top: 4px; }
+/* max-width lets "Manipulation score" wrap inside the ellipse */
+.ui-score__label { max-width: 80%; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-align: center; text-transform: uppercase; margin-top: 4px; }
 .ui-score--real { --dial-fg: var(--verdict-real-fg); --dial-bg: var(--verdict-real-bg); }
 .ui-score--fake { --dial-fg: var(--verdict-fake-fg); --dial-bg: var(--verdict-fake-bg); }
 .ui-score--warn { --dial-fg: var(--verdict-warn-fg); --dial-bg: var(--verdict-warn-bg); }

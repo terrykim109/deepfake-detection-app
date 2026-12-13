@@ -1,4 +1,5 @@
 import type { Detection } from '../detection/detector'
+import type { ForensicsSummary, ReverseSearchSummary } from '../api/client'
 
 export interface AnalysisResult extends Detection {
   id: string
@@ -10,4 +11,7 @@ export interface AnalysisResult extends Detection {
   imageStoredAt?: string | null
   imageDeletedAt?: string | null
   privacyMessage?: string
+  /** Persisted scalar summaries (safe for localStorage/history; no EXIF/heatmaps). */
+  reverseSearchSummary?: ReverseSearchSummary | null
+  forensicsSummary?: ForensicsSummary | null
 }

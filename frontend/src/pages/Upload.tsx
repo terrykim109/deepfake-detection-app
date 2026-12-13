@@ -22,7 +22,7 @@ import { useIsMobile } from '../hooks/useMediaQuery'
 const STEPS = [
   { name: 'Upload', desc: 'Choose one image' },
   { name: 'Processing', desc: 'We check it, then delete the copy' },
-  { name: 'Results', desc: 'Verdict with a confidence score' },
+  { name: 'Results', desc: 'Verdict with a manipulation score' },
 ]
 
 // Order matches the stages the detector reports while it runs.

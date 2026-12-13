@@ -2,14 +2,14 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { Modal } from '../components/Modal'
-import { isFlaggedAsManipulated, useAppState, type SortOrder } from '../state/AppState'
+import { hasManipulationScore, isFlaggedAsManipulated, useAppState, type SortOrder } from '../state/AppState'
 import { Alert, Button, Card, EmptyState, IconButton, PageHeader, Select, TextField, Toast, TrashIcon, VerdictBadge } from '../components/ui'
 
 const SORT_OPTIONS = [
-  { value: 'newest', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
-  { value: 'manipulated', label: 'Result: manipulated first' },
-  { value: 'authentic', label: 'Result: authentic first' },
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'score-desc', label: 'Highest manipulation score first' },
+  { value: 'score-asc', label: 'Lowest manipulation score first' },
 ]
 const HISTORY_PAGE_SIZE = 10
 
@@ -147,8 +147,22 @@ export const History: React.FC = () => {
                     <span className="history-row-name">{row.fileName}</span>
                     <span className="history-row-meta">
                       <VerdictBadge verdict={row.verdict} label={row.verdictLabel} size="sm" />
-                      <span>{row.confidence}% confidence</span>
+                      {hasManipulationScore(row.verdictLabel) && (
+                        <span>Manipulation score {Math.round(row.confidence)}/100</span>
+                      )}
                     </span>
+                    {hasManipulationScore(row.verdictLabel) && (
+                      <span
+                        className={`history-row__scorebar history-row__scorebar--${row.verdict}`}
+                        role="img"
+                        aria-label={`Manipulation score ${Math.round(row.confidence)} out of 100`}
+                      >
+                        <span
+                          className="history-row__scorefill"
+                          style={{ width: `${Math.max(0, Math.min(100, Math.round(row.confidence)))}%` }}
+                        />
+                      </span>
+                    )}
                     <span className="history-row-time">{row.timestamp}</span>
                   </span>
                 </button>

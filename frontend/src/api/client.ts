@@ -157,6 +157,67 @@ export interface DashboardStats {
   unclassifiedCompleted: number
 }
 
+export interface ReverseSearchSummary {
+  status: string
+  totalCount: number
+  exactCount: number
+  visualCount: number
+  relatedCount: number
+}
+
+export interface ForensicsMetadataSummary {
+  available: boolean
+  format: string | null
+  width: number | null
+  height: number | null
+  mode: string | null
+  fileSize: number | null
+  hasExif: boolean
+  hasGps: boolean
+}
+
+export interface ForensicsElaSummary {
+  available: boolean
+  meanError: number | null
+  maxError: number | null
+  jpegQuality: number | null
+  outlierBlockCount: number | null
+  totalBlockCount: number | null
+}
+
+export interface ForensicsNoiseSummary {
+  available: boolean
+  meanBlockVariance: number | null
+  stdBlockVariance: number | null
+  outlierBlockCount: number | null
+  totalBlockCount: number | null
+}
+
+export interface ForensicsEdgesSummary {
+  available: boolean
+  meanEdgeDensity: number | null
+  stdEdgeDensity: number | null
+  maxEdgeDensity: number | null
+  outlierBlockCount: number | null
+  totalBlockCount: number | null
+}
+
+export interface ForensicsC2paSummary {
+  /** null for records persisted before this field existed (unknown). */
+  available: boolean | null
+  found: boolean
+  claimGenerator: string | null
+}
+
+/** Persistable scalar-only forensics subset (no EXIF/GPS/identifiers/heatmaps). */
+export interface ForensicsSummary {
+  metadata: ForensicsMetadataSummary
+  ela: ForensicsElaSummary
+  noise: ForensicsNoiseSummary
+  edges: ForensicsEdgesSummary
+  c2pa: ForensicsC2paSummary
+}
+
 export interface DashboardRecentAnalysis {
   id: string
   requestId: string | null
@@ -167,6 +228,8 @@ export interface DashboardRecentAnalysis {
   confidence: number | null
   summary: string | null
   createdAt: string | null
+  reverseSearchSummary?: ReverseSearchSummary | null
+  forensicsSummary?: ForensicsSummary | null
 }
 
 export interface AnalysisDashboardResponse {
@@ -334,6 +397,8 @@ export const adminApi = {
   analysisDetail: (requestId: string) =>
     get<AdminAnalysisDetail>(`/api/admin/analyses/${encodeURIComponent(requestId)}`),
   users: () => get<AdminUsersResponse>('/api/admin/users'),
+  setUserAdmin: (userId: string, admin: boolean) =>
+    put<AdminUser>(`/api/admin/users/${encodeURIComponent(userId)}/admin`, { admin }),
 }
 
 export const contentApi = {
@@ -501,6 +566,7 @@ export interface ForensicsEdgesResult {
 }
 
 export interface ForensicsC2paResult {
+  available?: boolean
   found: boolean
   detail: string
   claim_generator?: string | null

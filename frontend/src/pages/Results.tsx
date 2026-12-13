@@ -178,9 +178,9 @@ export const Results: React.FC = () => {
             </div>
           </section>
 
-          <LevelSummary key={`${currentResult.id}:${previewUrl ?? 'no-preview'}`} result={currentResult} previewUrl={previewUrl} />
-
           <OnlineSearchPanel data={currentResult.onlineSearch} />
+
+          <LevelSummary key={`${currentResult.id}:${previewUrl ?? 'no-preview'}`} result={currentResult} previewUrl={previewUrl} />
         </div>
       </div>
 
