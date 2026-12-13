@@ -24,7 +24,7 @@ from detection import DetectionError, get_detector
 from forensics import run_forensics, summarize_forensics
 from helpers import generate_id, log_event, now_iso
 from lens_hosting import publish_for_scrappa
-from reverse_search import reverse_image_search
+from reverse_search import better_search_result, reverse_image_search
 from temp_images import (
     delete_temp_image,
     get_temp_meta,
@@ -232,6 +232,13 @@ async def run_analysis(
             }
 
     async def _run_online_search():
+        # Upload endpoint first: no temp-host copy is made in the common case.
+        # The hosted-URL search is only published/attempted as a fallback.
+        upload_result = await reverse_image_search(
+            "", image_bytes=data, content_type=content_type, filename=filename
+        )
+        if upload_result.get("status") == "ok":
+            return upload_result
         cleanup_lens = None
         try:
             lens_url, cleanup_lens = await publish_for_scrappa(
@@ -242,11 +249,14 @@ async def run_analysis(
                 public_base_url=_public_base(request),
                 filename=filename,
             )
-            return await reverse_image_search(lens_url)
+            url_result = await reverse_image_search(lens_url)
+            return better_search_result(upload_result, url_result)
         except Exception as exc:
             from reverse_search import ONLINE_SEARCH_DISCLAIMER, USER_ERROR_UNAVAILABLE
 
             print(f"[analysis] online search prepare failed: {type(exc).__name__}")
+            if upload_result.get("status") == "empty":
+                return upload_result
             return {
                 "status": "error",
                 "total_count": 0,

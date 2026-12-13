@@ -91,7 +91,7 @@ def _empty_payload(
     }
 
 
-async def reverse_image_search(image_url: str) -> dict[str, Any]:
+async def _search_by_url(image_url: str) -> dict[str, Any]:
     """
     Call Scrappa Google Lens with a short-lived public HTTPS image URL.
     Never raises — returns a structured payload with status ok | empty | error.
@@ -140,6 +140,10 @@ async def reverse_image_search(image_url: str) -> dict[str, Any]:
         print("[reverse_search] failed: unexpected response shape")
         return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
 
+    return _payload_from_data(data)
+
+
+def _payload_from_data(data: dict[str, Any]) -> dict[str, Any]:
     exact_raw = data.get("exact_matches") or []
     visual_raw = data.get("visual_matches") or []
     related_raw = data.get("related_content") or []
@@ -205,3 +209,104 @@ async def reverse_image_search(image_url: str) -> dict[str, Any]:
         "error": None,
         "disclaimer": ONLINE_SEARCH_DISCLAIMER,
     }
+
+
+def _upload_filename(filename: str | None) -> str:
+    name = (filename or "image.jpg").replace("\\", "/").split("/")[-1].strip()
+    if "." not in name:
+        name = f"{name}.jpg"
+    stem, _, ext = name.rpartition(".")
+    ext = (ext or "jpg").lower()
+    if ext not in {"jpg", "jpeg", "png", "webp", "gif"}:
+        ext = "jpg"
+    stem = "".join(ch for ch in (stem or "image") if ch.isalnum() or ch in "-_")[:40] or "image"
+    return f"{stem}.{ext}"
+
+
+async def _search_by_upload(
+    image_bytes: bytes,
+    content_type: str | None,
+    filename: str | None,
+) -> dict[str, Any]:
+    """Double-check via Scrappa's Lens upload endpoint (multipart file).
+
+    Used only when the URL-based attempt fails or finds nothing, so the
+    extra credit is spent only on those occasions.
+    """
+    key = (SCRAPPA_API_KEY or "").strip()
+    if not key or not image_bytes:
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
+            response = await client.post(
+                SCRAPPA_LENS_URL,
+                params={"type": "all"},
+                headers={"X-API-KEY": key, "Accept": "application/json"},
+                files={
+                    "image": (
+                        _upload_filename(filename),
+                        image_bytes,
+                        content_type or "application/octet-stream",
+                    )
+                },
+            )
+    except httpx.TimeoutException:
+        print("[reverse_search] upload double-check failed: request timed out")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+    except Exception as exc:
+        print(f"[reverse_search] upload double-check failed: {type(exc).__name__}")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+
+    if response.status_code != 200:
+        detail = ""
+        try:
+            body = response.json()
+            detail = str(body.get("error") or body.get("error_code") or "")
+        except Exception:
+            detail = (response.text or "")[:160]
+        print(f"[reverse_search] upload double-check failed: HTTP {response.status_code} {detail}")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+
+    try:
+        data = response.json()
+    except Exception as exc:
+        print(f"[reverse_search] upload double-check failed: invalid JSON ({type(exc).__name__})")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+    if not isinstance(data, dict):
+        print("[reverse_search] upload double-check failed: unexpected response shape")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+    return _payload_from_data(data)
+
+
+_STATUS_RANK = {"ok": 2, "empty": 1, "error": 0}
+
+
+def better_search_result(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
+    """Pick the better of two search attempts (ok > empty > error; ties keep first)."""
+    if _STATUS_RANK.get(second.get("status"), 0) > _STATUS_RANK.get(first.get("status"), 0):
+        return second
+    return first
+
+
+async def reverse_image_search(
+    image_url: str,
+    *,
+    image_bytes: bytes | None = None,
+    content_type: str | None = None,
+    filename: str | None = None,
+) -> dict[str, Any]:
+    """
+    Search via the upload endpoint first when image bytes are available —
+    no temp-host copy is made and Lens doesn't depend on fetching a
+    throwaway URL. Only if that attempt errors or finds nothing, fall back
+    to the URL-based attempt (requires a published image_url; pass "" to
+    skip it). Without bytes, behaves as the URL-only search. Never raises.
+    """
+    if not image_bytes:
+        return await _search_by_url(image_url)
+    primary = await _search_by_upload(image_bytes, content_type, filename)
+    if primary.get("status") == "ok" or not image_url:
+        return primary
+    print(f"[reverse_search] upload {primary.get('status')} — falling back to URL search")
+    secondary = await _search_by_url(image_url)
+    return better_search_result(primary, secondary)

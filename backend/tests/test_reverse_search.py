@@ -4,16 +4,18 @@ import reverse_search
 
 
 class _FakeResponse:
-    status_code = 200
-
-    def __init__(self, payload):
+    def __init__(self, payload, status_code=200):
         self._payload = payload
+        self.status_code = status_code
+        self.text = ""
 
     def json(self):
         return self._payload
 
 
-def _fake_client(payload):
+def _fake_client(payload, post_payload=None, get_status=200, post_status=200):
+    calls = {"get": 0, "post": 0}
+
     class FakeAsyncClient:
         def __init__(self, *args, **kwargs):
             pass
@@ -25,8 +27,14 @@ def _fake_client(payload):
             return False
 
         async def get(self, *args, **kwargs):
-            return _FakeResponse(payload)
+            calls["get"] += 1
+            return _FakeResponse(payload, get_status)
 
+        async def post(self, *args, **kwargs):
+            calls["post"] += 1
+            return _FakeResponse(post_payload if post_payload is not None else payload, post_status)
+
+    FakeAsyncClient.calls = calls
     return FakeAsyncClient
 
 
@@ -170,3 +178,62 @@ def test_timeout_returns_generic_unavailable_message(monkeypatch):
     assert result["status"] == "error"
     assert result["error"] == reverse_search.USER_ERROR_UNAVAILABLE
     assert result["results"] == []
+
+
+def _run_search_with_bytes(monkeypatch, client_cls):
+    monkeypatch.setattr(reverse_search, "SCRAPPA_API_KEY", "test-key")
+    monkeypatch.setattr(reverse_search.httpx, "AsyncClient", client_cls)
+    return asyncio.run(
+        reverse_search.reverse_image_search(
+            "https://example.com/img.jpg",
+            image_bytes=b"\xff\xd8\xff fake jpeg",
+            content_type="image/jpeg",
+            filename="photo.jpg",
+        )
+    )
+
+
+def test_url_fallback_kicks_in_on_upload_empty(monkeypatch):
+    # Upload (POST) is primary; URL (GET) is the fallback.
+    client_cls = _fake_client(
+        {"exact_matches": [], "visual_matches": [_item("https://example.com/v.jpg")], "related_content": []},
+        post_payload={"exact_matches": [], "visual_matches": [], "related_content": []},
+    )
+    result = _run_search_with_bytes(monkeypatch, client_cls)
+    assert client_cls.calls == {"get": 1, "post": 1}
+    assert result["status"] == "ok"
+    assert result["visual_count"] == 1
+
+
+def test_url_fallback_kicks_in_on_upload_error(monkeypatch):
+    client_cls = _fake_client(
+        {"exact_matches": [_item("https://example.com/e.jpg")], "visual_matches": [], "related_content": []},
+        post_payload={"error": "boom"},
+        post_status=500,
+    )
+    result = _run_search_with_bytes(monkeypatch, client_cls)
+    assert client_cls.calls == {"get": 1, "post": 1}
+    assert result["status"] == "ok"
+    assert result["exact_count"] == 1
+
+
+def test_url_fallback_not_used_when_upload_succeeds(monkeypatch):
+    client_cls = _fake_client(
+        {"exact_matches": [], "visual_matches": [], "related_content": []},
+        post_payload={"exact_matches": [], "visual_matches": [_item("https://example.com/v.jpg")], "related_content": []},
+    )
+    result = _run_search_with_bytes(monkeypatch, client_cls)
+    assert client_cls.calls == {"get": 0, "post": 1}
+    assert result["status"] == "ok"
+
+
+def test_url_fallback_keeps_upload_empty_when_url_errors(monkeypatch):
+    client_cls = _fake_client(
+        {"error": "insufficient credits"},
+        post_payload={"exact_matches": [], "visual_matches": [], "related_content": [_item("https://example.com/r.jpg")]},
+        get_status=402,
+    )
+    result = _run_search_with_bytes(monkeypatch, client_cls)
+    assert client_cls.calls == {"get": 1, "post": 1}
+    assert result["status"] == "empty"
+    assert result["related_count"] == 1
