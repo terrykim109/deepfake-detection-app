@@ -1293,6 +1293,23 @@
 .history-row-name, .history-row-time { display: block; }
 .history-row-name { font-size: var(--fs-md); font-weight: 600; color: var(--text-strong); overflow-wrap: anywhere; }
 .history-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-size: var(--fs-sm); color: var(--text); }
+/* Mini manipulation-score bar on history rows (mirrors the Results scale) */
+.history-row__scorebar {
+  --verdict-ink: var(--verdict-warn-fg);
+  display: block;
+  height: 6px;
+  max-width: 220px;
+  border-radius: var(--radius-pill);
+  background: var(--subtle-bg);
+}
+.history-row__scorebar--real { --verdict-ink: var(--verdict-real-fg); }
+.history-row__scorebar--fake { --verdict-ink: var(--verdict-fake-fg); }
+.history-row__scorefill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--verdict-ink);
+}
 .history-row-time { font-size: var(--fs-sm); color: var(--secondary-text); }
 
 @media (max-width: 767px) {
