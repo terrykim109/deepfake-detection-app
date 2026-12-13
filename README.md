@@ -43,7 +43,7 @@ Firestore ────────────────► Saved result metad
 ## Members
 
 - Rojin Osia - Backend Developer
-- Nattharut Natvongsaku - Frontend Developer and UX/UI Designer
+- Nattharut Natvongsakul - Frontend Developer and UX/UI Designer
 - Lucy Kwak - Product Research, Backend Development, and Frontend Support
 - Terry Kim - Backend Development, System Integration, and Project Coordination
 - Trinity Ma

@@ -63,8 +63,8 @@ ABOUT_DEFAULT: dict[str, Any] = {
         {"id": "lucy-kwak", "name": "Lucy Kwak", "role": "Product Manager", "contribution": "", "photoSrc": ""},
         {"id": "rojin-osia", "name": "Rojin Osia", "role": "Backend Developer", "contribution": "", "photoSrc": ""},
         {
-            "id": "nattharut-natvongsaku",
-            "name": "Nattharut Natvongsaku",
+            "id": "nattharut-natvongsakul",
+            "name": "Nattharut Natvongsakul",
             "role": "Frontend Developer",
             "contribution": "",
             "photoSrc": "",
