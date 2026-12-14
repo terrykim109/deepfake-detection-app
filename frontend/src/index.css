@@ -2171,3 +2171,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Content credentials (C2PA) heading and notes on the History detail page */
+.detail-origin__explainer { margin-bottom: var(--space-3); }
+.detail-origin__trust { margin-top: var(--space-2); }
+.detail-section h4 + .detail-sub > h5 { margin-top: 0; }
