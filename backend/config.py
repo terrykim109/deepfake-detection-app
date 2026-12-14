@@ -52,10 +52,11 @@ SCRAPPA_LENS_URL = os.getenv("SCRAPPA_LENS_URL", "https://scrappa.co/api/google/
 # Optional fallback origin if temporary HTTPS upload hosting fails
 PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or "").rstrip("/")
 OPENROUTER_MODELS = [
-    "google/gemma-4-31b-it:free",
-    "google/gemma-4-26b-a4b-it:free",
-    "perplexity/pplx-decider-v1.3:free",
-    "nvidia/nemotron-3.5-embed-1b:free",
-    "nvidia/nemotron-3.5-super-vl:free",
-    "openrouter/free"
+    "meta/muse-ember-1.1:free",
+    # "google/gemma-4-31b-it:free",
+    # "google/gemma-4-26b-a4b-it:free",
+    # "perplexity/pplx-decider-v1.3:free",
+    # "nvidia/nemotron-3.5-embed-1b:free",
+    # "nvidia/nemotron-3.5-super-vl:free",
+    # "openrouter/free"
 ]
