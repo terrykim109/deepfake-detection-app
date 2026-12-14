@@ -11,6 +11,17 @@ from .local_outliers import draw_outlier_outlines, local_outlier_mask
 
 BLOCK_SIZE = 16
 
+# The map is brightened by the same fixed amount for every image, so dark
+# always means little change and bright always means a lot. Scaling to each
+# image's brightest pixel instead let one stray pixel turn everything else
+# near-black and hid pasted-in areas. A change of 13+ grey levels is white.
+DISPLAY_GAIN = 20.0
+
+# A block only gets a red square if its average change also differs from its
+# neighbours by at least 1 grey level. Most re-saved photos change very
+# evenly, and without this floor the relative rule marked random blocks.
+MIN_OUTLIER_DIFFERENCE = 1.0
+
 # ELA measures how a file reacts to one more round of JPEG compression, which
 # only says something about files that were JPEGs to begin with. On PNG, WebP
 # and other formats the map mostly follows texture, so it is still produced
@@ -65,7 +76,9 @@ def generate_ela(image_bytes: bytes, quality: int = 90) -> dict[str, Any]:
 
         if diff_array.size:
             block_mean = _block_grid(diff_array)
-            outlier_mask = local_outlier_mask(block_mean)
+            outlier_mask = local_outlier_mask(
+                block_mean, min_difference=MIN_OUTLIER_DIFFERENCE
+            )
             outlier_count = int(outlier_mask.sum())
             total_block_count = int(block_mean.size)
         else:
@@ -73,8 +86,7 @@ def generate_ela(image_bytes: bytes, quality: int = 90) -> dict[str, Any]:
             outlier_count = 0
             total_block_count = 0
 
-        scale = 255.0 / max_error if max_error > 0 else 1.0
-        amplified = np.clip(diff_array * scale, 0, 255).astype(np.uint8)
+        amplified = np.clip(diff_array * DISPLAY_GAIN, 0, 255).astype(np.uint8)
         if outlier_mask is not None:
             # amplified is RGB (from a PIL diff image), so red is (255, 0, 0) here.
             draw_outlier_outlines(amplified, outlier_mask, BLOCK_SIZE, color=(255, 0, 0))
