@@ -18,6 +18,8 @@ class UserLogin(BaseModel):
 class ProfileUpdate(BaseModel):
     username: str = ""
     email: str = ""
+    # None = leave unchanged (older clients don't send it).
+    save_history: bool | None = None
 
 
 # Sync Firebase Auth user into Firestore profiles.
@@ -44,6 +46,8 @@ class UserResponse(BaseModel):
     phone: str = ""
     auth_provider: str
     created_at: str
+    # Opt-out for persisting analysis history; existing users default to True.
+    save_history: bool = True
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 # Token response schema

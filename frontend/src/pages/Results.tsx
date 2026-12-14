@@ -14,7 +14,7 @@ import '../styles/forensicsTest.css'
 
 /* Fixed advisory text required on every result (SDS §4.1.2.7, BR-12 / FR-11). */
 const DISCLAIMER =
-  'This tool provides a preliminary screening only. It is not a forensic, legal, academic, or identity-verification authority. Results are estimates and should not be treated as definitive proof. Always verify important media through additional sources.'
+  'Preliminary screening only — results are estimates, not definitive proof, and not a forensic, legal, academic, or identity-verification authority. Verify important media through other sources.'
 
 /* Figma option D titles; the backend's labels ("…detected") run to three lines at this size */
 const VERDICT_TITLE = {
@@ -70,7 +70,10 @@ const ClampedText: React.FC<{
    A session-only local preview remains so the user can inspect/zoom. */
 export const Results: React.FC = () => {
   const navigate = useNavigate()
-  const { currentResult, previewUrl, renameResult, clearAnalysis } = useAppState()
+  const { currentResult, previewUrl, renameResult, clearAnalysis, profile } = useAppState()
+  // Naming a result only makes sense when it is saved to History; users who
+  // opted out on Profile get no rename field (or Save button) here.
+  const savesHistory = profile.saveHistory
   /* Every finished analysis is already in History under its file name
      ("(1)", "(2)"… added when taken). Saving here keeps or replaces that name. */
   const [name, setName] = useState(currentResult?.fileName ?? '')
@@ -115,9 +118,10 @@ export const Results: React.FC = () => {
     navigate('/upload')
   }
 
-  const privacyText =
-    currentResult.privacyMessage ||
-    'Your original image has been deleted from our servers. Only this analysis result was kept.'
+  const privacyText = savesHistory
+    ? currentResult.privacyMessage ||
+      'Your original image has been deleted from our servers. Only this result was kept.'
+    : 'Your original image has been deleted from our servers. This result was not saved.'
 
   // confidence is the ensemble's manipulation likelihood (0 authentic, 100 manipulated).
   // A failed detection comes back as 0, which must not read as "looks authentic".
@@ -153,25 +157,29 @@ export const Results: React.FC = () => {
               void save()
             }}
           >
-            <TextField
-              className="result-save-name"
-              label="Save results as..."
-              variant="filled"
-              value={name}
-              maxLength={HISTORY_NAME_MAX_LENGTH}
-              onChange={(e) => {
-                setName(e.target.value)
-                setNameError(null)
-              }}
-              hint="If this name is already in your History, (1), (2)… is added."
-              error={nameError}
-            />
+            {savesHistory && (
+              <TextField
+                className="result-save-name"
+                label="Save results as..."
+                variant="filled"
+                value={name}
+                maxLength={HISTORY_NAME_MAX_LENGTH}
+                onChange={(e) => {
+                  setName(e.target.value)
+                  setNameError(null)
+                }}
+                hint="If this name is already in your History, (1), (2)… is added."
+                error={nameError}
+              />
+            )}
             <Button variant="ghost" size="lg" onClick={analyzeAnother}>
               Analyze another
             </Button>
-            <Button type="submit" size="lg" loading={saving}>
-              Save result
-            </Button>
+            {savesHistory && (
+              <Button type="submit" size="lg" loading={saving}>
+                Save result
+              </Button>
+            )}
           </form>
         </section>
 
