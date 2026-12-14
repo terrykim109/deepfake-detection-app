@@ -38,7 +38,8 @@ function gridStats(grid: number[][]): GridStats {
 }
 
 const stats = {
-  ela: gridStats(asset.ela_grid),
+  // 1 grey level: same minimum as backend/forensics/ela.py MIN_OUTLIER_DIFFERENCE
+  ela: { ...gridStats(asset.ela_grid), minDifference: 1 },
   noise: gridStats(asset.noise_grid),
   edges: gridStats(asset.edge_grid),
 };
@@ -286,7 +287,7 @@ export const Learn: React.FC = () => {
                     <dd>
                       row {displayCell.row + 1} / col {displayCell.col + 1}
                     </dd>
-                    <dt>ELA (block mean diff)</dt>
+                    <dt>{LEARN_SIGNAL_LABELS.ela}</dt>
                     <dd>
                       <span className="learn-kv__value">
                         {displayCell.ela.toFixed(2)}
@@ -297,7 +298,7 @@ export const Learn: React.FC = () => {
                         {elaMeaning.label}
                       </span>
                     </dd>
-                    <dt>Noise (block variance)</dt>
+                    <dt>{LEARN_SIGNAL_LABELS.noise}</dt>
                     <dd>
                       <span className="learn-kv__value">
                         {displayCell.noise.toFixed(2)}
@@ -308,7 +309,7 @@ export const Learn: React.FC = () => {
                         {noiseMeaning.label}
                       </span>
                     </dd>
-                    <dt>Edge density (gradient magnitude)</dt>
+                    <dt>{LEARN_SIGNAL_LABELS.edges}</dt>
                     <dd>
                       <span className="learn-kv__value">
                         {displayCell.edges.toFixed(2)}
@@ -369,7 +370,7 @@ export const Learn: React.FC = () => {
       <div className="learn-explain">
         {activeSignal === "ela" && (
           <div className="forensics-section">
-            <h3>How are Error Level Analysis (ELA) Values Calculated</h3>
+            <h3>How does the {LEARN_SIGNAL_LABELS.ela} check work?</h3>
             <br />
             <p>
               To calculate Error Level Analysis (ELA), the image is re-saved as
@@ -385,15 +386,15 @@ export const Learn: React.FC = () => {
             <h3>What do the highlighted areas mean?</h3>
             <br />
             <p>
-              In the image above, we can see many areas with unusually high or
-              low ELA values compared with their neighboring blocks. These
-              outliers are scattered throughout the image of being concentrated
-              in one specific area. This suggests that ELA cannot identify an
-              obvious area in the image that has been edited/modifed based on
-              this pattern alone. Scattered outliers can occur naturally because
-              of differences in image texture, detail, and JPEG compression. For
-              example, the waves, sky, and other parts of the background may
-              respond differently when the image is recompressed.
+              A block is highlighted only when its ELA value is very different
+              from its neighbouring blocks and also differs by at least one
+              grey level. That second rule ignores the tiny, random differences
+              every JPEG has, so a plain background is not covered in
+              highlights. In the image above, the highlighted blocks are not
+              scattered: they gather around the headphones and along the back
+              of his hair. Highlights that line up along the edge of an object are
+              worth a closer look, but sharp boundaries between bright and dark
+              areas can also cause them in an unedited photo.
             </p>
             <br />
             <h3>Why are there high outliers near the headphones?</h3>
@@ -421,58 +422,98 @@ export const Learn: React.FC = () => {
 
         {activeSignal === "noise" && (
           <div className="forensics-section">
-            <h3>What is Noise Residual Analysis?</h3>
+            <h3>How does the {LEARN_SIGNAL_LABELS.noise} check work?</h3>
             <br />
             <p>
-              Digital photographs contain tiny variations in pixel values, often
-              called "noise". Noise can come from the camera, lighting
-              conditions, or from image processing (a.k.a., edits).
+              Every photo has grain: tiny speckles and fine detail. This check
+              looks at how sharply the brightness jumps from one pixel to the
+              next. Then, for each 16×16 pixel block, it measures how much those
+              jumps vary.
             </p>
             <p>
-              To analyze these variations, our tool converts the image to
-              grayscale (removes color) and creates a smoother version using a
-              denoising filter. It then subtracts this smoother version from the
-              original image. The differences left behind are called a "noise
-              residual". Then, the image is divided into 16×16 pixel blocks, and
-              the tool calculates how much these residual values vary within
-              each block.
+              Smooth areas, like a clear sky, get a low score. Busy areas, like
+              hair or fabric, get a high score. This is the same check that runs
+              on your own image on the results page.
             </p>
             <br />
-            <h3>What do the highlighted/flagged areas mean?</h3>
+            <h3>What do the red boxes show in this photo?</h3>
             <br />
             <p>
-              In the image above, the red squares highlight blocks with
-              unusually high noise-residual variance compared with nearby
-              blocks. Notice that many flagged areas appear around the person's
-              hair, face, headphones, and jacket. These areas contain fine
-              details and sharp boundaries, which can naturally create unusual
-              results when the denoising filter processes the image.
+              Most red boxes trace the outline of the man: the back of his hair (
+              <button
+                type="button"
+                className="learn-explain__link"
+                onClick={() => jumpToCell(106, 138, "noise")}
+              >
+                row 107, column 139
+              </button>
+              ), his jaw (
+              <button
+                type="button"
+                className="learn-explain__link"
+                onClick={() => jumpToCell(95, 231, "noise")}
+              >
+                row 96, column 232
+              </button>
+              ) and the back of his jacket (
+              <button
+                type="button"
+                className="learn-explain__link"
+                onClick={() => jumpToCell(202, 242, "noise")}
+              >
+                row 203, column 243
+              </button>
+              ). Very few sit inside his face (
+              <button
+                type="button"
+                className="learn-explain__link"
+                onClick={() => jumpToCell(82, 210, "noise")}
+              >
+                row 83, column 211
+              </button>
+              ) or in the background.
+            </p>
+            <p>
+              Why? The man is in sharp focus and the background is blurred.
+              Where the two meet, a block goes from blurry to sharp all at once,
+              so it looks very different from the blocks next to it.
             </p>
             <br />
-            <h3>Could these areas indicate editing?</h3>
+            <h3>Does a red box mean the photo was edited?</h3>
             <br />
             <p>
-              It could be an good indicator. Manual edits can change the small
-              details and noise patterns within an image.
+              Not on its own. Think of a red box as a sticky note that says
+              “look here”, not as proof.
             </p>
+            <p>What to do:</p>
+            <ol>
+              <li>Look at what’s inside the red box in the photo itself.</li>
+              <li>
+                Ask: is it on the outline of something, or in a busy spot like
+                hair or fabric? Those get red boxes in real, unedited photos too.
+              </li>
+              <li>
+                Look for red boxes in the middle of a smooth area, like a cheek
+                or a clear sky, where nothing should stand out. Those are worth
+                a closer look.
+              </li>
+              <li>
+                Check the other two maps. If the same spot stands out there too,
+                look more carefully, but it’s still not proof.
+              </li>
+            </ol>
             <p>
-              For example, pasting a person into another background may create
-              different noise patterns between the person and the surrounding
-              scene. There's a good chance that the person in the image was
-              added on top of the background as there is some unusual noise
-              happening around the edges. Additionally, you can see that there
-              are areas that should be more uniform, such as the face area, that
-              have been flagged. Normally, areas that have the same texture, do
-              not have small, fine details, etc. would not have this many
-              outliers. This could potentially indicate that some smoothing or
-              retouching was done to the man's face.
+              In this photo, the red boxes follow the outline of a sharp person
+              against a blurry background. A real photo taken with a blurred
+              background looks like this. A person pasted onto a new background
+              can look like this too, so this check can’t tell the two apart.
             </p>
           </div>
         )}
 
         {activeSignal === "edges" && (
           <div className="forensics-section">
-            <h3>How does Edge / Gradient Density work?</h3>
+            <h3>How does the {LEARN_SIGNAL_LABELS.edges} check work?</h3>
             <br />
             <p>
               Our tool takes the image and converts it to grayscale (removes
