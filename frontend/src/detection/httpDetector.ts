@@ -135,6 +135,7 @@ export function createHttpDetector(getUserId: () => string | null): Detector {
         return {
           id: result.id,
           fileName: result.file_name,
+          originalFileName: result.original_file_name,
           verdict,
           verdictLabel: result.verdict_label,
           confidence: result.confidence,

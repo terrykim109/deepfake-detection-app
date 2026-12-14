@@ -45,6 +45,8 @@ export interface Detection {
   id?: string;
   /** Server-assigned history name: the upload's file name, "(n)"-suffixed if already used. */
   fileName?: string;
+  /** The uploaded file's own name. Never changed by renaming. */
+  originalFileName?: string;
   provider?: string;
   imageDeleted?: boolean;
   imageStoredAt?: string | null;

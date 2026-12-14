@@ -111,6 +111,7 @@ function fromFirebaseHistory(record: AnalysisHistoryRecord): AnalysisResult {
   return {
     id: record.id,
     fileName: record.fileName ?? 'Image name unavailable',
+    originalFileName: record.originalFileName ?? undefined,
     timestamp: validDate ? formatTimestamp(validDate) : 'Date unavailable',
     createdAt: validDate?.toISOString() ?? '1970-01-01T00:00:00.000Z',
     verdict: record.verdict ?? 'warn',
@@ -140,6 +141,7 @@ function toHistorySafe(result: AnalysisResult): AnalysisResult {
   const {
     id,
     fileName,
+    originalFileName,
     timestamp,
     createdAt,
     verdict,
@@ -156,6 +158,7 @@ function toHistorySafe(result: AnalysisResult): AnalysisResult {
   return {
     id,
     fileName,
+    originalFileName,
     timestamp,
     createdAt,
     verdict,
@@ -372,6 +375,7 @@ export const AppStateProvider: React.FC<{
           fileName:
             detection.fileName ||
             uniqueHistoryName(file.name, allHistoryRef.current.map((r) => r.fileName)),
+          originalFileName: detection.originalFileName || file.name,
           timestamp: formatTimestamp(now),
           createdAt: detection.createdAt || now.toISOString(),
           imageDeleted: detection.imageDeleted ?? true,

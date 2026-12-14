@@ -164,7 +164,27 @@ function SummaryWithGlossary({ summary, level }: { summary: string; level: Summa
   )
 }
 
-const FORENSICS_UNAVAILABLE = 'Forensic checks were unavailable, so this summary uses the detector result only.'
+const UPLOAD_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+}
+
+/**
+ * The name to upload the image under for forensics: its original file name,
+ * which already passed the upload check. The display name can't be used: a
+ * custom or "(n)"-numbered name like "photo.jpeg (2)" has no image extension
+ * and the check would reject it. Older results without an original name fall
+ * back to a name based on the image's type.
+ */
+function uploadNameFor(originalFileName: string | undefined, mimeType: string): string {
+  if (originalFileName && /\.(?:jpe?g|png|webp)$/i.test(originalFileName.trim())) {
+    return originalFileName.trim()
+  }
+  return `upload.${UPLOAD_EXTENSIONS[mimeType.toLowerCase()] ?? 'jpg'}`
+}
+
+const FORENSICS_UNAVAILABLE ='Forensic checks were unavailable, so this summary uses the detector result only.'
 const PREVIEW_UNAVAILABLE = 'The image preview is unavailable, so this summary uses the detector result only.'
 const SUMMARY_TRUNCATED = 'This summary was cut short. You can regenerate it for a complete version.'
 
@@ -223,7 +243,7 @@ export function LevelSummary({ result, previewUrl }: Props) {
         forensicsCheckedRef.current = true
         try {
           const blob = await fetch(previewUrl, { signal: controller.signal }).then((response) => response.blob())
-          const file = new File([blob], result.fileName, { type: blob.type })
+          const file = new File([blob], uploadNameFor(result.originalFileName, blob.type), { type: blob.type })
           const response = await forensicsApi.run(file, controller.signal)
           if (response.data?.ok) {
             forensicsRef.current = response.data.forensics

@@ -11,3 +11,4 @@ exifread
 pytest
 Pillow
 opencv-python-headless
+c2pa-python==0.39.1

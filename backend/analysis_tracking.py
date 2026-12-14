@@ -80,6 +80,14 @@ def _normalize_reverse_search_summary(value: Any) -> dict[str, Any] | None:
     }
 
 
+_C2PA_STATUSES = {"none", "valid", "invalid", "unverified"}
+_AI_CONTENT = {"generated", "composite"}
+
+
+def _choice(value: Any, allowed: set[str]) -> str | None:
+    return value if isinstance(value, str) and value in allowed else None
+
+
 def _normalize_forensics_summary(value: Any) -> dict[str, Any] | None:
     """Whitelist-rebuild a forensics summary.
 
@@ -112,6 +120,8 @@ def _normalize_forensics_summary(value: Any) -> dict[str, Any] | None:
         },
         "ela": {
             "available": bool(ela.get("available")),
+            # None = unknown (records saved before ELA applicability was recorded).
+            "applicable": ela.get("applicable") if isinstance(ela.get("applicable"), bool) else None,
             "meanError": _safe_float(ela.get("meanError", ela.get("mean_error"))),
             "maxError": _safe_float(ela.get("maxError", ela.get("max_error"))),
             "jpegQuality": _count_or_none(ela.get("jpegQuality", ela.get("jpeg_quality"))),
@@ -160,6 +170,9 @@ def _normalize_forensics_summary(value: Any) -> dict[str, Any] | None:
             # new summaries always carry an explicit boolean.
             "available": c2pa.get("available") if isinstance(c2pa.get("available"), bool) else None,
             "found": bool(c2pa.get("found")),
+            # None for older records, whose "found" came from an unverified byte search.
+            "status": _choice(c2pa.get("status"), _C2PA_STATUSES),
+            "aiContent": _choice(c2pa.get("aiContent", c2pa.get("ai_content")), _AI_CONTENT),
             "claimGenerator": _safe_str(c2pa.get("claimGenerator", c2pa.get("claim_generator")), 200),
         },
     }
@@ -334,6 +347,7 @@ def summarize_user_analyses(
             "requestId": request_id,
             "resultId": result_id,
             "fileName": record.get("fileName") or None,
+            "originalFileName": record.get("originalFileName") or None,
             "verdict": verdict,
             "verdictLabel": record.get("verdictLabel") or None,
             "confidence": record.get("confidence"),

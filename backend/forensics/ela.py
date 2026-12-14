@@ -11,6 +11,25 @@ from .local_outliers import draw_outlier_outlines, local_outlier_mask
 
 BLOCK_SIZE = 16
 
+# The map is brightened by the same fixed amount for every image, so dark
+# always means little change and bright always means a lot. Scaling to each
+# image's brightest pixel instead let one stray pixel turn everything else
+# near-black and hid pasted-in areas. A change of 13+ grey levels is white.
+DISPLAY_GAIN = 20.0
+
+# A block only gets a red square if its average change also differs from its
+# neighbours by at least 1 grey level. Most re-saved photos change very
+# evenly, and without this floor the relative rule marked random blocks.
+MIN_OUTLIER_DIFFERENCE = 1.0
+
+# ELA measures how a file reacts to one more round of JPEG compression, which
+# only says something about files that were JPEGs to begin with. On PNG, WebP
+# and other formats the map mostly follows texture, so it is still produced
+# (for the technical view) but marked as not applicable.
+NOT_APPLICABLE_NOTE = (
+    "Error level analysis only works on JPEG files, so it isn't meaningful for this {fmt} file."
+)
+
 
 def _diff_array(image_bytes: bytes, quality: int) -> np.ndarray:
     with Image.open(io.BytesIO(image_bytes)) as original:
@@ -48,13 +67,18 @@ def ela_block_grid(image_bytes: bytes, quality: int = 90) -> np.ndarray:
 
 def generate_ela(image_bytes: bytes, quality: int = 90) -> dict[str, Any]:
     try:
+        with Image.open(io.BytesIO(image_bytes)) as probe:
+            source_format = (probe.format or "").upper()
+        applicable = source_format in {"JPEG", "MPO"}
         diff_array = _diff_array(image_bytes, quality)
         max_error = float(diff_array.max()) if diff_array.size else 0.0
         mean_error = float(diff_array.mean()) if diff_array.size else 0.0
 
         if diff_array.size:
             block_mean = _block_grid(diff_array)
-            outlier_mask = local_outlier_mask(block_mean)
+            outlier_mask = local_outlier_mask(
+                block_mean, min_difference=MIN_OUTLIER_DIFFERENCE
+            )
             outlier_count = int(outlier_mask.sum())
             total_block_count = int(block_mean.size)
         else:
@@ -62,10 +86,14 @@ def generate_ela(image_bytes: bytes, quality: int = 90) -> dict[str, Any]:
             outlier_count = 0
             total_block_count = 0
 
-        scale = 255.0 / max_error if max_error > 0 else 1.0
-        amplified = np.clip(diff_array * scale, 0, 255).astype(np.uint8)
+        # Grey, not colour: each pixel shows the average change of its red, green
+        # and blue, the same measure the red squares use. Showing the channels
+        # separately coloured the map with JPEG's colour fringes, which looked
+        # like the red squares and didn't match the black-to-white scale.
+        grey = np.clip(diff_array.mean(axis=-1) * DISPLAY_GAIN, 0, 255).astype(np.uint8)
+        amplified = np.repeat(grey[..., np.newaxis], 3, axis=-1)
         if outlier_mask is not None:
-            # amplified is RGB (from a PIL diff image), so red is (255, 0, 0) here.
+            # amplified is RGB, so red is (255, 0, 0) here.
             draw_outlier_outlines(amplified, outlier_mask, BLOCK_SIZE, color=(255, 0, 0))
         ela_image = Image.fromarray(amplified)
 
@@ -75,6 +103,10 @@ def generate_ela(image_bytes: bytes, quality: int = 90) -> dict[str, Any]:
 
         return {
             "available": True,
+            "applicable": applicable,
+            "note": None
+            if applicable
+            else NOT_APPLICABLE_NOTE.format(fmt=source_format or "non-JPEG"),
             "image_base64": f"data:image/png;base64,{encoded}",
             "mean_error": mean_error,
             "max_error": max_error,

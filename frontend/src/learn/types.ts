@@ -2,6 +2,7 @@ import type {
   ForensicsC2paResult,
   ForensicsMetadataResult,
 } from "../api/client";
+import { MAP_COPY } from "../components/forensicsCopy";
 
 export interface LearnAsset {
   image_width: number;
@@ -32,6 +33,10 @@ export interface GridStats {
   mean: number;
   median: number;
   p90: number;
+  /** A flagged block must also differ from its neighbours' median by at
+      least this much (same units as the grid). Mirrors the backend's
+      min_difference; set for ELA only. */
+  minDifference?: number;
 }
 
 export type LearnMeaningTone = "normal" | "flagged";
@@ -115,7 +120,9 @@ export function describeMeaningDetail(
   // neighborhoods — where MAD is ~0 — from flagging on trivial jitter.
   const denominator = Math.max(localMad, noiseFloor, 1e-9);
   const deviation = Math.abs(value - localMedian) / denominator;
-  const isFlagged = deviation >= LOCAL_DEVIATION_THRESHOLD;
+  const isFlagged =
+    deviation >= LOCAL_DEVIATION_THRESHOLD &&
+    Math.abs(value - localMedian) >= (stats.minDifference ?? 0);
 
   return {
     label: isFlagged ? "Flagged" : "Normal",
@@ -177,10 +184,12 @@ export function compareMagnitude(
   return { phrase, higher };
 }
 
+/** Same names as the Results and History pages (MAP_COPY), so users
+    recognise each check when they see it on their own image. */
 export const LEARN_SIGNAL_LABELS: Record<LearnSignal, string> = {
-  ela: "Error Level Analysis",
-  noise: "Noise / block variance",
-  edges: "Edge / gradient density",
+  ela: MAP_COPY.ela.title,
+  noise: MAP_COPY.noise.title,
+  edges: MAP_COPY.edges.title,
 };
 
 // export const LEARN_SIGNAL_EXPLANATIONS: Record<LearnSignal, string> = {

@@ -29,7 +29,7 @@ def _safe(fn, image_bytes: bytes) -> dict[str, Any]:
 # ─── Compact, safe forensic summary for persistence ───
 # Whitelist-built from run_forensics() output. Intentionally excludes:
 # the raw EXIF dict (may contain GPS coordinates / device identifiers),
-# identifying shortcuts (software, camera make/model, date_taken),
+# identifying shortcuts (software, camera make/model, date_taken, C2PA signer),
 # base64 heatmaps, and any error strings. A failed/missing sub-analysis
 # degrades to {"available": False, ...} without invalidating the rest.
 
@@ -63,16 +63,12 @@ def _sub(forensics: dict[str, Any], key: str) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _c2pa_available(c2pa: dict[str, Any]) -> bool:
-    """check_c2pa() has no `available` key: a completed check returns a
-    success `detail`, its internal failure path returns
-    "C2PA check failed: …", and _safe() failures carry available=False."""
-    if "available" in c2pa:
-        return bool(c2pa["available"])
-    detail = c2pa.get("detail")
-    if isinstance(detail, str) and detail.strip():
-        return not detail.startswith("C2PA check failed")
-    return False
+_C2PA_STATUSES = {"none", "valid", "invalid", "unverified"}
+_AI_CONTENT = {"generated", "composite"}
+
+
+def _choice(value: Any, allowed: set[str]) -> str | None:
+    return value if isinstance(value, str) and value in allowed else None
 
 
 def summarize_forensics(
@@ -107,6 +103,7 @@ def summarize_forensics(
         },
         "ela": {
             "available": bool(ela.get("available")),
+            "applicable": ela.get("applicable") if isinstance(ela.get("applicable"), bool) else None,
             "meanError": _num(ela.get("mean_error")),
             "maxError": _num(ela.get("max_error")),
             "jpegQuality": _int(ela.get("jpeg_quality")),
@@ -129,8 +126,10 @@ def summarize_forensics(
             "totalBlockCount": _int(edges.get("total_block_count")),
         },
         "c2pa": {
-            "available": _c2pa_available(c2pa),
+            "available": bool(c2pa.get("available")),
             "found": bool(c2pa.get("found")),
+            "status": _choice(c2pa.get("status"), _C2PA_STATUSES),
+            "aiContent": _choice(c2pa.get("ai_content"), _AI_CONTENT),
             "claimGenerator": _str(c2pa.get("claim_generator"), limit=200),
         },
     }
