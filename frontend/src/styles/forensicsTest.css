@@ -224,6 +224,143 @@
   margin: 1.25rem 0 0.5rem;
 }
 
+/* Step-by-step guide to reading the maps */
+.forensics-steps__title {
+  margin: 1rem 0 0.5rem;
+}
+
+.forensics-steps {
+  margin: 0 0 0.75rem;
+  padding-left: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.forensics-steps .forensics-key__box {
+  display: inline-block;
+  vertical-align: -0.1em;
+  margin-right: 0.4rem;
+}
+
+/* Red-square icon, same red the backend draws */
+.forensics-key__box {
+  flex-shrink: 0;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid #ff0000;
+}
+
+/* "Often normal" line under each map */
+.forensics-map__normal {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.forensics-scale {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.forensics-scale__bar {
+  display: block;
+  height: 0.5rem;
+  border-radius: 999px;
+}
+
+/* OpenCV COLORMAP_JET stops, as used by the noise and edge maps */
+.forensics-scale__bar--jet {
+  background: linear-gradient(
+    to right,
+    #000080 0%,
+    #0000ff 12.5%,
+    #00ffff 37.5%,
+    #ffff00 62.5%,
+    #ff0000 87.5%,
+    #800000 100%
+  );
+}
+
+.forensics-scale__bar--ela {
+  background: linear-gradient(to right, #000000, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+}
+
+.forensics-scale__labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
 .forensics-technical__body .forensics-result-image {
   margin-top: 0.75rem;
+}
+
+/* Click-to-enlarge maps (EnlargeableMap) */
+.forensics-map__open {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  border-radius: var(--radius-md, 8px);
+}
+
+.forensics-map__open:focus-visible {
+  outline: 2px solid var(--brand-ink, #2563eb);
+  outline-offset: 2px;
+}
+
+.forensics-map__open-hint {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+
+/* Wider than the standard dialog so the map can be read */
+.ui-modal.forensics-map-modal {
+  width: min(1200px, 100%);
+  max-height: 95vh;
+}
+
+.forensics-map-modal__img {
+  display: block;
+  max-width: 100%;
+  max-height: 72vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: var(--radius-md, 8px);
+}
+
+.forensics-map-modal__scale {
+  width: min(480px, 100%);
+  text-align: left;
+}
+
+.forensics-map-modal .ui-modal__sub {
+  max-width: none;
+}
+
+/* Sub-headings inside "Where this file came from" */
+.forensics-origin__title {
+  margin: 1rem 0 0.25rem;
+}
+
+.forensics-section h3 + .forensics-origin__title {
+  margin-top: 0.5rem;
+}
+
+.forensics-origin__explainer {
+  margin: 0 0 0.75rem;
 }

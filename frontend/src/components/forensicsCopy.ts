@@ -98,6 +98,11 @@ function noCredentials(): ForensicsMessage {
   }
 }
 
+export const C2PA_TITLE = 'Content credentials (C2PA)'
+
+export const C2PA_EXPLAINER =
+  'C2PA is a standard that lets cameras and editing apps attach a signed record to an image, saying how and with what it was made. Most images don’t have one.'
+
 export const C2PA_TRUST_NOTE =
   'We check that content credentials are intact and unchanged. We don’t check the signer against the official list of trusted signers.'
 
@@ -105,19 +110,44 @@ export const EXIF_STRIPPED_NOTE =
   'Messaging apps, social media and screenshots usually remove camera details, so missing information is common and doesn’t point either way.'
 
 export const MAPS_INTRO =
-  'Each map shows how one property changes across the image. Real photos vary too, so use the maps to choose areas to inspect, not as proof. Red boxes mark blocks that differ sharply from the blocks around them, which also happens in unedited photos.'
+  'These maps show your photo in a different way, to help you spot parts that don’t match. They can’t prove a photo was edited: real, untouched photos have bright colours and red squares too.'
+
+/* Step-by-step guide to reading the maps on the results page, written for
+   someone with no technical background. Step 2 is shown with a red-square icon. */
+export const MAP_STEPS = [
+  'Look at one map at a time. Find an area that looks different from the area right around it, especially one with a sharp outline, like a cut-out.',
+  'Look at the thin red squares. Each one marks a small spot that is very different from the spots next to it. Squares scattered everywhere, or following an outline, are normal. Squares bunched into a shape are worth a look.',
+  'Ask yourself if there’s a simple reason for it. Under each map we list things that often stand out in untouched photos.',
+  'Zoom in on that spot in your original photo. If it still looks odd, compare it with the other maps and checks. One hint on its own isn’t proof.',
+] as const
+
+/* Colour-scale labels for each map. Grain and detail use OpenCV's JET scale
+   (blue to red); compression shows the change itself, dark to bright. */
+export const MAP_KEY = {
+  ela: { low: 'Little change', high: 'A lot of change' },
+  noise: { low: 'Smooth', high: 'Very grainy' },
+  edges: { low: 'Flat', high: 'Sharp lines' },
+} as const
 
 export const MAP_COPY = {
   ela: {
     title: 'Compression (ELA)',
     body: 'Re-saves the image and shows how much each area changes. An area added after the photo was saved may stand out from similar areas around it.',
+    normal:
+      'Look for an area that is clearly brighter or darker than its surroundings, with a sharp outline. Phones and editing apps save the whole picture again, so edits often show only faintly, and a dark map does not mean the photo is real. An ELA map for an AI-generated image will usually not pick up manipulated areas since the whole image is generated in one-go.',
   },
   noise: {
     title: 'Grain (noise)',
     body: 'Shows the fine grain in each area. A pasted-in or retouched area can look smoother or grainier than the rest.',
+    normal:
+      'Often normal: hair, fabric and leaves are grainy, while sky and blurry backgrounds are smooth. Squares along outlines are normal.',
   },
   edges: {
     title: 'Detail (edges)',
-    body: 'Shows where the image has the most detail. Detailed areas light up in the other maps too, so check here before reading too much into them.',
+    body: 'Use this map to check the other two. If they light up where this map also lights up, it’s probably just texture, like hair or fabric. If they light up where this map is calm, take a closer look. Also look for an outline that is much sharper or softer than the rest of the photo, like a sticker placed on top.',
+    normal:
+      'Often normal: eyes, hair, writing and the outlines of objects. Squares following natural lines are normal. This map can’t tell on its own whether a picture was edited or made by AI.',
   },
 } as const
+
+export type MapSignal = keyof typeof MAP_COPY
