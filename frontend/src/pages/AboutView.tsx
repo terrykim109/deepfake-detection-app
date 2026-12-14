@@ -90,9 +90,10 @@ export const AboutView: React.FC<{
           </section>
         ) : null}
 
-        <p className="app-about-fineprint">
-          {content.footerDisclaimer} · {content.footerCopyright}
-        </p>
+        <footer className="app-about-fineprint">
+          <p>{content.footerDisclaimer}</p>
+          <p>{content.footerCopyright}</p>
+        </footer>
       </div>
     )
   }

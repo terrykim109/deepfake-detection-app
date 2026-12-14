@@ -41,7 +41,7 @@ export const ABOUT_DEFAULT: AboutContent = {
   teamDescription: 'A team of student developers working together to build technology with purpose.',
   teamVisible: true,
   team: [
-    { id: 'terry-kim', name: 'Terry Kim', role: 'Team Lead', contribution: '', photoSrc: '' },
+    { id: 'terry-kim', name: 'Terry Kim', role: 'Lead Developer', contribution: '', photoSrc: '' },
     { id: 'lucy-kwak', name: 'Lucy Kwak', role: 'Product Manager', contribution: '', photoSrc: '' },
     { id: 'rojin-osia', name: 'Rojin Osia', role: 'Backend Developer', contribution: '', photoSrc: '' },
     {

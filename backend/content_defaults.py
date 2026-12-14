@@ -59,7 +59,7 @@ ABOUT_DEFAULT: dict[str, Any] = {
     ),
     "teamVisible": True,
     "team": [
-        {"id": "terry-kim", "name": "Terry Kim", "role": "Team Lead", "contribution": "", "photoSrc": ""},
+        {"id": "terry-kim", "name": "Terry Kim", "role": "Lead Developer", "contribution": "", "photoSrc": ""},
         {"id": "lucy-kwak", "name": "Lucy Kwak", "role": "Product Manager", "contribution": "", "photoSrc": ""},
         {"id": "rojin-osia", "name": "Rojin Osia", "role": "Backend Developer", "contribution": "", "photoSrc": ""},
         {
