@@ -129,6 +129,8 @@ export interface UserResponse {
   phone?: string
   auth_provider: string
   created_at: string
+  /** False when the user opted out of having analyses saved to history. */
+  save_history?: boolean
 }
 
 export interface TokenResponse {
@@ -464,7 +466,7 @@ export const authApi = {
 
   updateProfile: (
     userId: string,
-    profile: { username: string; email?: string },
+    profile: { username: string; email?: string; save_history?: boolean },
     token?: string | null,
   ) => put<UserResponse>(`/api/users/${userId}/profile`, profile, token),
 

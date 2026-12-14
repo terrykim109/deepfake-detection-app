@@ -6,6 +6,7 @@ from firebase_config import db
 from helpers import generate_id, now_iso
 
 analysis_requests_ref = db.collection("analysis_requests")
+users_ref = db.collection("users")
 
 _COMPLETED_STATUSES = {"success", "completed"}
 _VALID_VERDICTS = {"real", "warn", "fake"}
@@ -164,7 +165,31 @@ def _normalize_forensics_summary(value: Any) -> dict[str, Any] | None:
     }
 
 
-def create_analysis_request(user_id: str) -> str:
+def user_saves_history(user_id: str) -> bool:
+    """Whether this user opted in to having analyses recorded in history.
+
+    Enforcement point for the Profile privacy toggle: reads the flag on the
+    user document. Missing/malformed values (including users created before
+    the toggle existed) default to True; a read failure also defaults to
+    True rather than silently dropping the record via an exception path."""
+    try:
+        snap = users_ref.document(user_id).get()
+        data = snap.to_dict() if snap is not None and snap.exists else None
+    except Exception:
+        return True
+    if not data:
+        return True
+    value = data.get("save_history", True)
+    return value if isinstance(value, bool) else True
+
+
+def create_analysis_request(user_id: str) -> str | None:
+    """Start a history record, or return None when the user opted out.
+
+    Callers must tolerate None: complete_analysis_request(None, ...) is a
+    no-op, so every analysis flow inherits the opt-out without changes."""
+    if not user_saves_history(user_id):
+        return None
     request_id = generate_id("A")
     started_at = now_iso()
     analysis_requests_ref.document(request_id).set(
@@ -199,6 +224,8 @@ def complete_analysis_request(
     reverse_search_summary: dict[str, Any] | None = None,
     forensics_summary: dict[str, Any] | None = None,
 ) -> None:
+    if not request_id:
+        return  # Opted-out user: nothing was (or should be) recorded.
     payload: dict[str, Any] = {
         "status": status,
         "completedAt": now_iso(),

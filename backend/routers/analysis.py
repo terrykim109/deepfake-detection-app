@@ -514,7 +514,7 @@ async def run_analysis(
             "temporary_only": True,
             "message": (
                 "Your original image has been deleted from our servers. "
-                "Only the analysis result was kept for this screen — you can upload again anytime."
+                "Only this result was kept — upload again anytime."
             ),
             "stored_at": deletion.get("stored_at"),
             "deleted_at": deletion.get("deleted_at"),

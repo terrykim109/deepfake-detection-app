@@ -13,6 +13,7 @@ import {
   AlertIcon,
   Button,
   Card,
+  Switch,
   TextField,
   Toast,
 } from "../components/ui";
@@ -70,6 +71,14 @@ export const Profile: React.FC = () => {
       setUsernameError("");
       clearError();
     };
+
+  const toggleSaveHistory = (saveHistory: boolean) => {
+    setDraft((d) => ({ ...d, saveHistory }));
+    setDirty(true);
+    setSavedNote(false);
+    setLocalError("");
+    clearError();
+  };
 
   const save = async () => {
     setLocalError("");
@@ -138,7 +147,7 @@ export const Profile: React.FC = () => {
         <Card className="profile-card" padding="md">
           <div className="profile-card__head">
             <h2>Personal information</h2>
-            <p>Your username and email.</p>
+            <p>Your username, email, and privacy choices.</p>
           </div>
 
           <div className="profile-fields">
@@ -163,6 +172,23 @@ export const Profile: React.FC = () => {
               onChange={set("email")}
               disabled={busy}
               autoComplete="email"
+            />
+          </div>
+
+          <div className="ui-settings__row">
+            <span>
+              <span id="save-history-label">Save analysis history</span>
+              <span className="profile-save-history__hint">
+                When off, new analyses are not saved to your history — here or
+                on our servers. Each result is still shown right after the
+                check, and your existing history is not deleted.
+              </span>
+            </span>
+            <Switch
+              checked={draft.saveHistory}
+              onChange={toggleSaveHistory}
+              disabled={busy}
+              aria-labelledby="save-history-label"
             />
           </div>
 

@@ -855,7 +855,7 @@
 .result-more:hover { text-decoration: underline; }
 
 /* Required privacy notice + advisory (FR-12, BR-12 / FR-11), kept quiet */
-.result-fineprint { max-width: 760px; margin-top: var(--space-5); font-size: var(--fs-xs); line-height: 1.5; color: var(--secondary-text); }
+.result-fineprint { margin-top: var(--space-5); font-size: var(--fs-xs); line-height: 1.5; color: var(--secondary-text); }
 
 @media (max-width: 1023px) {
   .result-layout { grid-template-columns: minmax(0, 1fr); }
@@ -1405,6 +1405,7 @@
   padding-top: var(--space-5);
   border-top: 1px solid var(--borders);
 }
+.profile-save-history__hint { display: block; margin-top: var(--space-1); font-size: var(--fs-sm); font-weight: 400; color: var(--secondary-text); }
 .profile-status { font-size: var(--fs-md); color: var(--secondary-text); }
 .profile-status--saved { color: var(--alert-success-fg); }
 .profile-status--unsaved { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--verdict-fake-fg); }

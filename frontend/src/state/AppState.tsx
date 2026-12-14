@@ -379,7 +379,7 @@ export const AppStateProvider: React.FC<{
           imageDeletedAt: detection.imageDeletedAt ?? null,
           privacyMessage:
             detection.privacyMessage ||
-            'Your original image has been deleted from our servers. Only this analysis result was kept.',
+            'Your original image has been deleted from our servers. Only this result was kept.',
           // Session-only region cues for zoom explanations — omitted from History.
           findings: detection.findings ?? [],
           // Session-only reverse image search — omitted from History.
@@ -392,9 +392,14 @@ export const AppStateProvider: React.FC<{
           forensicsSummary: toForensicsSummary(detection.forensics, file.size),
         }
         setCurrentResult(result)
-        // Every completed analysis is real history (metadata only — no image).
-        const safe = toHistorySafe(result)
-        changeHistory((rows) => (rows.some((r) => r.id === safe.id) ? rows : [safe, ...rows]))
+        // Every completed analysis is real history (metadata only — no image),
+        // unless the user opted out on Profile. The backend enforces the same
+        // opt-out server-side; this keeps the browser copy out of sync with it
+        // by not recording the local entry either. Existing history is kept.
+        if (authState.profile.saveHistory) {
+          const safe = toHistorySafe(result)
+          changeHistory((rows) => (rows.some((r) => r.id === safe.id) ? rows : [safe, ...rows]))
+        }
         setAnalysisStage('completed')
       } catch (err) {
         setAnalysisStage('failed')

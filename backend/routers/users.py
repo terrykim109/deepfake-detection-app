@@ -51,6 +51,8 @@ async def sync_user(body: UserSync, user: dict = Depends(get_current_user)):
         "last_name": last_name,
         "phone": existing_data.get("phone") or existing_data.get("phone_number") or "",
         "auth_provider": body.auth_provider or existing_data.get("auth_provider") or "firebase",
+        # Preserve an existing opt-out across syncs; new users save history.
+        "save_history": existing_data.get("save_history") if isinstance(existing_data.get("save_history"), bool) else True,
         "updated_at": now_iso(),
     }
     if not existing.exists:
@@ -125,6 +127,8 @@ async def update_profile(
         "auth_provider": existing.get("auth_provider") or "firebase",
         "updated_at": now_iso(),
     }
+    if body.save_history is not None:
+        update_data["save_history"] = body.save_history
     if not doc.exists:
         update_data["created_at"] = now_iso()
         update_data["metadata"] = {"source": "profile_upsert"}

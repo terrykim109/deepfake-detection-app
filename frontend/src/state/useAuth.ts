@@ -95,6 +95,8 @@ function firebaseAuthErrorMessage(err: unknown): string {
 export interface Profile {
   username: string;
   email: string;
+  /** Whether new analyses are recorded in history (server-enforced). */
+  saveHistory: boolean;
 }
 
 export interface AuthState {
@@ -121,7 +123,7 @@ export interface AuthActions {
 }
 
 function emptyProfile(): Profile {
-  return { username: "", email: "" };
+  return { username: "", email: "", saveHistory: true };
 }
 
 function buildProfile(user: UserResponse | null): Profile {
@@ -129,6 +131,7 @@ function buildProfile(user: UserResponse | null): Profile {
   return {
     username: user.username || "",
     email: user.email || "",
+    saveHistory: user.save_history ?? true,
   };
 }
 
@@ -386,6 +389,7 @@ export function useAuth(): AuthState & AuthActions {
         {
           username: next.username,
           email: next.email,
+          save_history: next.saveHistory,
         },
         token,
       );
@@ -402,6 +406,7 @@ export function useAuth(): AuthState & AuthActions {
           display_name: next.username,
           email: next.email,
           username: next.username,
+          save_history: next.saveHistory,
         },
         next,
       );

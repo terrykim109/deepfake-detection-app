@@ -30,6 +30,7 @@ def user_from_doc(doc_id: str, data: dict | None = None) -> UserResponse:
         phone=data.get("phone") or data.get("phone_number") or data.get("phoneNumber") or "",
         auth_provider=data.get("auth_provider") or "local",
         created_at=data.get("created_at") or "",
+        save_history=data.get("save_history") if isinstance(data.get("save_history"), bool) else True,
         metadata=data.get("metadata") or {},
     )
 
