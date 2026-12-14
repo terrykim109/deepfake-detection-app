@@ -1,12 +1,18 @@
 import React from "react";
 import { Alert, Card } from "./ui";
+import { EnlargeableMap } from "./EnlargeableMap";
+import { MapScale } from "./MapScale";
 import type { ForensicsResult } from "../api/client";
 import {
+  C2PA_EXPLAINER,
+  C2PA_TITLE,
   C2PA_TRUST_NOTE,
   describeC2pa,
   EXIF_STRIPPED_NOTE,
   MAP_COPY,
+  MAP_STEPS,
   MAPS_INTRO,
+  type MapSignal,
 } from "./forensicsCopy";
 
 function formatOutliers(count?: number, total?: number): string {
@@ -43,6 +49,8 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
     .filter(Boolean)
     .join(" ");
   const elaApplies = ela.applicable !== false;
+  // The trust note only means something when the file has credentials.
+  const hasCredentials = c2pa.status ? c2pa.status !== "none" : c2pa.found;
 
   return (
     <section className="forensics-results" aria-label="Forensics result">
@@ -54,9 +62,15 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
 
       <Card padding="lg" className="forensics-section">
         <h3>Where this file came from</h3>
+
+        <h4 className="forensics-origin__title">{C2PA_TITLE}</h4>
+        <p className="forensics-hint forensics-origin__explainer">{C2PA_EXPLAINER}</p>
         <Alert tone={credentials.tone} title={credentials.title}>
           <p>{credentials.body}</p>
         </Alert>
+        {hasCredentials && <p className="forensics-hint">{C2PA_TRUST_NOTE}</p>}
+
+        <h4 className="forensics-origin__title">File details</h4>
 
         {metadata.available ? (
           <>
@@ -94,10 +108,23 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
         <h3>Maps to help you look closer</h3>
         <p className="forensics-hint">{MAPS_INTRO}</p>
 
+        <h4 className="forensics-steps__title">
+          How to read these maps, step by step
+        </h4>
+        <ol className="forensics-steps">
+          {MAP_STEPS.map((step, i) => (
+            <li key={i}>
+              {i === 1 && (
+                <span className="forensics-key__box" aria-hidden="true" />
+              )}
+              {step}
+            </li>
+          ))}
+        </ol>
+
         <div className="forensics-maps">
           <MapFigure
-            title={MAP_COPY.ela.title}
-            body={MAP_COPY.ela.body}
+            signal="ela"
             src={elaApplies ? ela.image_base64 : undefined}
             alt="Error level analysis map"
             unavailable={
@@ -109,8 +136,7 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
             }
           />
           <MapFigure
-            title={MAP_COPY.noise.title}
-            body={MAP_COPY.noise.body}
+            signal="noise"
             src={noise.image_base64}
             alt="Noise map"
             unavailable={
@@ -120,8 +146,7 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
             }
           />
           <MapFigure
-            title={MAP_COPY.edges.title}
-            body={MAP_COPY.edges.body}
+            signal="edges"
             src={edges.image_base64}
             alt="Edge detail map"
             unavailable={
@@ -137,18 +162,7 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
         <summary>Technical details</summary>
 
         <div className="forensics-technical__body">
-          <h4>Content credentials (C2PA)</h4>
-          <dl className="forensics-kv">
-            <dt>Status</dt>
-            <dd>{c2pa.status ?? (c2pa.found ? "found" : "none")}</dd>
-            <dt>Generator</dt>
-            <dd>{c2pa.claim_generator ?? "—"}</dd>
-            <dt>Signer</dt>
-            <dd>{c2pa.signer ?? "—"}</dd>
-          </dl>
-          <p className="forensics-hint">{C2PA_TRUST_NOTE}</p>
-
-          <h4>Error level analysis</h4>
+          <h4>{MAP_COPY.ela.title}</h4>
           {ela.available ? (
             <>
               {!elaApplies && <p className="forensics-hint">{ela.note}</p>}
@@ -176,7 +190,7 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
             <p className="forensics-hint">Not available.</p>
           )}
 
-          <h4>Noise (Laplacian variance per block)</h4>
+          <h4>{MAP_COPY.noise.title}: sharpness variance per block</h4>
           {noise.available ? (
             <dl className="forensics-kv">
               <dt>Mean block variance</dt>
@@ -192,7 +206,7 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
             <p className="forensics-hint">Not available.</p>
           )}
 
-          <h4>Edges (Sobel gradient per block)</h4>
+          <h4>{MAP_COPY.edges.title}: edge strength per block</h4>
           {edges.available ? (
             <dl className="forensics-kv">
               <dt>Mean edge density</dt>
@@ -232,24 +246,32 @@ export const ForensicsPanel: React.FC<{ forensics: ForensicsResult }> = ({
 };
 
 const MapFigure: React.FC<{
-  title: string;
-  body: string;
+  signal: MapSignal;
   src?: string;
   alt: string;
   /** Shown in place of the map when it is missing or not meaningful. */
   unavailable?: string;
-}> = ({ title, body, src, alt, unavailable }) => (
+}> = ({ signal, src, alt, unavailable }) => (
   <figure className="forensics-map">
     {unavailable || !src ? (
       <div className="forensics-map__empty">
         <p>{unavailable ?? "Not available."}</p>
       </div>
     ) : (
-      <img className="forensics-map__img" src={src} alt={alt} />
+      <>
+        <EnlargeableMap
+          signal={signal}
+          src={src}
+          alt={alt}
+          className="forensics-map__img"
+        />
+        <MapScale signal={signal} />
+      </>
     )}
     <figcaption>
-      <strong>{title}</strong>
-      <span>{body}</span>
+      <strong>{MAP_COPY[signal].title}</strong>
+      <span>{MAP_COPY[signal].body}</span>
+      <span className="forensics-map__normal">{MAP_COPY[signal].normal}</span>
     </figcaption>
   </figure>
 );

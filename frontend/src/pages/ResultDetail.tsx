@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { hasManipulationScore, useAppState } from '../state/AppState'
 import { Alert, ArrowLeftIcon, Button, PrinterIcon, VerdictBadge } from '../components/ui'
-import { C2PA_TRUST_NOTE, describeC2pa, EXIF_STRIPPED_NOTE } from '../components/forensicsCopy'
+import { C2PA_EXPLAINER, C2PA_TITLE, C2PA_TRUST_NOTE, describeC2pa, EXIF_STRIPPED_NOTE, MAP_COPY } from '../components/forensicsCopy'
 import { cx } from '../components/ui/cx'
 import type { AnalysisResult } from '../data/mock'
 
@@ -88,14 +88,24 @@ const ForensicsSection: React.FC<{ result: AnalysisResult }> = ({ result }) => {
   if (!summary) return null
   const { metadata, ela, noise, edges, c2pa } = summary
   const credentials = describeC2pa(c2pa)
+  // The trust note only means something when the file has credentials.
+  const hasCredentials = c2pa.status ? c2pa.status !== 'none' : c2pa.found
   return (
     <section className="detail-section" aria-labelledby="detail-forensics-title">
       <h3 id="detail-forensics-title">File Forensics</h3>
 
       <h4>Where this file came from</h4>
+      <div className="detail-sub">
+        <h5>{C2PA_TITLE}</h5>
+        <p className="detail-section-note detail-origin__explainer">{C2PA_EXPLAINER}</p>
+      </div>
       <Alert tone={credentials.tone} title={credentials.title}>
         <p className="detail-alert-text">{credentials.body}</p>
       </Alert>
+      {hasCredentials && <p className="detail-section-note detail-origin__trust">{C2PA_TRUST_NOTE}</p>}
+      <div className="detail-sub">
+        <h5>File details</h5>
+      </div>
 
       {metadata.available ? (
         <>
@@ -126,7 +136,7 @@ const ForensicsSection: React.FC<{ result: AnalysisResult }> = ({ result }) => {
           image and can’t show on their own whether it was edited.
         </p>
 
-        <h5>Error level analysis</h5>
+        <h5>{MAP_COPY.ela.title}</h5>
         {!ela.available ? (
           <p className="detail-section-note">Not available.</p>
         ) : (
@@ -148,7 +158,7 @@ const ForensicsSection: React.FC<{ result: AnalysisResult }> = ({ result }) => {
           </>
         )}
 
-        <h5>Noise</h5>
+        <h5>{MAP_COPY.noise.title}</h5>
         {noise.available ? (
           <dl className="detail-kv">
             <Row label="Mean block variance">{formatMetric(noise.meanBlockVariance)}</Row>
@@ -161,7 +171,7 @@ const ForensicsSection: React.FC<{ result: AnalysisResult }> = ({ result }) => {
           <p className="detail-section-note">Not available.</p>
         )}
 
-        <h5>Edges</h5>
+        <h5>{MAP_COPY.edges.title}</h5>
         {edges.available ? (
           <dl className="detail-kv">
             <Row label="Mean edge density">{formatMetric(edges.meanEdgeDensity)}</Row>
@@ -174,13 +184,6 @@ const ForensicsSection: React.FC<{ result: AnalysisResult }> = ({ result }) => {
         ) : (
           <p className="detail-section-note">Not available.</p>
         )}
-
-        <h5>Content credentials (C2PA)</h5>
-        <dl className="detail-kv">
-          <Row label="Status">{c2pa.status ?? (c2pa.found ? 'found (not verified)' : 'none')}</Row>
-          <Row label="Generator">{c2pa.claimGenerator ?? '—'}</Row>
-        </dl>
-        <p className="detail-section-note">{C2PA_TRUST_NOTE}</p>
       </details>
     </section>
   )
