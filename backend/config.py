@@ -58,5 +58,5 @@ OPENROUTER_MODELS = [
     # "perplexity/pplx-decider-v1.3:free",
     # "nvidia/nemotron-3.5-embed-1b:free",
     # "nvidia/nemotron-3.5-super-vl:free",
-    # "openrouter/free"
+    "openrouter/free"
 ]
