@@ -86,9 +86,14 @@ def generate_ela(image_bytes: bytes, quality: int = 90) -> dict[str, Any]:
             outlier_count = 0
             total_block_count = 0
 
-        amplified = np.clip(diff_array * DISPLAY_GAIN, 0, 255).astype(np.uint8)
+        # Grey, not colour: each pixel shows the average change of its red, green
+        # and blue, the same measure the red squares use. Showing the channels
+        # separately coloured the map with JPEG's colour fringes, which looked
+        # like the red squares and didn't match the black-to-white scale.
+        grey = np.clip(diff_array.mean(axis=-1) * DISPLAY_GAIN, 0, 255).astype(np.uint8)
+        amplified = np.repeat(grey[..., np.newaxis], 3, axis=-1)
         if outlier_mask is not None:
-            # amplified is RGB (from a PIL diff image), so red is (255, 0, 0) here.
+            # amplified is RGB, so red is (255, 0, 0) here.
             draw_outlier_outlines(amplified, outlier_mask, BLOCK_SIZE, color=(255, 0, 0))
         ela_image = Image.fromarray(amplified)
 

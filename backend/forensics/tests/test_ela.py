@@ -128,3 +128,22 @@ def test_patch_with_a_different_save_history_stands_out():
     patch = drawn[104:152, 104:152].mean()
     rest = drawn[10:80, 10:80].mean()
     assert rest > 2 * patch
+
+
+def test_map_is_grey_except_for_the_red_squares():
+    import base64
+
+    import numpy as np
+
+    # A colourful image: re-saving it changes the colour channels by different
+    # amounts, which used to tint the whole map.
+    rng = np.random.default_rng(2)
+    colourful = Image.fromarray(rng.integers(0, 255, (128, 128, 3), dtype=np.uint8))
+    result = generate_ela(_jpeg(colourful, quality=95))
+
+    png = base64.b64decode(result["image_base64"].split(",", 1)[1])
+    drawn = np.asarray(Image.open(io.BytesIO(png)).convert("RGB")).astype(int)
+    red_square = (drawn[..., 0] == 255) & (drawn[..., 1] == 0) & (drawn[..., 2] == 0)
+    grey = (drawn[..., 0] == drawn[..., 1]) & (drawn[..., 1] == drawn[..., 2])
+
+    assert (grey | red_square).all()
