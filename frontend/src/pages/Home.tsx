@@ -111,6 +111,19 @@ export const Home: React.FC = () => {
   const stats = dashboard?.stats ?? null
   const recentAnalyses: DashboardRecentAnalysis[] = dashboard?.recentAnalyses ?? []
 
+  // First-time users (new account, nothing analyzed yet) get a plain
+  // "Welcome" instead of "Welcome back". The account-age guard keeps a
+  // long-standing user who happens to have zero recorded analyses (e.g.
+  // history opted out, or everything deleted) on "Welcome back". While the
+  // dashboard is still loading (stats null) we default to "Welcome back"
+  // so returning users never see the greeting flip.
+  const accountCreatedAt = user?.created_at ? Date.parse(user.created_at) : NaN
+  const isNewAccount =
+    !Number.isFinite(accountCreatedAt) ||
+    Date.now() - accountCreatedAt < 7 * 24 * 60 * 60 * 1000
+  const isFirstTimeUser = stats !== null && stats.totalAnalyzed === 0 && isNewAccount
+  const welcomeGreeting = isFirstTimeUser ? 'Welcome' : 'Welcome back'
+
   const allCompletedUnclassified = Boolean(
     stats &&
       stats.totalAnalyzed > 0 &&
@@ -152,7 +165,7 @@ export const Home: React.FC = () => {
         <section className="home-welcome" aria-labelledby="home-welcome-title">
           <div className="home-welcome__copy">
             <h1 id="home-welcome-title" className="home-welcome__title">
-              {displayName ? `Welcome back, ${displayName}` : 'Welcome back'}
+              {displayName ? `${welcomeGreeting}, ${displayName}` : welcomeGreeting}
             </h1>
             <p className="home-welcome__subtitle">
               Review your image analysis activity or start a new deepfake screening.
@@ -382,6 +395,18 @@ export const Home: React.FC = () => {
                               <span>Manipulation score {Math.round(item.confidence)}/100</span>
                             )}
                           </span>
+                          {typeof item.confidence === 'number' && hasManipulationScore(item.verdictLabel) && (
+                            <span
+                              className={`history-row__scorebar history-row__scorebar--${item.verdict ?? 'warn'}`}
+                              role="img"
+                              aria-label={`Manipulation score ${Math.round(item.confidence)} out of 100`}
+                            >
+                              <span
+                                className="history-row__scorefill"
+                                style={{ width: `${Math.max(0, Math.min(100, Math.round(item.confidence)))}%` }}
+                              />
+                            </span>
+                          )}
                           {formattedDate && (
                             <span className="home-recent__time">{formattedDate}</span>
                           )}
