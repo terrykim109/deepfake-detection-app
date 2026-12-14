@@ -1,8 +1,8 @@
 import type { AboutContent, LandingContent } from './types'
 
 export const LANDING_DEFAULT: LandingContent = {
-  heroTitle: 'Deepfake Detection',
-  heroTagline: 'Not every photo is real. Check first.',
+  heroTitle: 'Clarus',
+  heroTagline: 'Not every photo is real. See it clearly.',
   heroCtaLabel: 'Create account',
   heroCtaHref: '/create-account',
   heroImageSrc: '/assets/landing-hero.jpg',
@@ -18,7 +18,7 @@ export const LANDING_DEFAULT: LandingContent = {
   explainerCtaHref: '/create-account',
   explainerVisible: true,
   footerDisclaimer: 'A screening tool, not forensic proof.',
-  footerCopyright: '© 2026 Deepfake Detection',
+  footerCopyright: '© 2026 Clarus',
 }
 
 export const ABOUT_DEFAULT: AboutContent = {
@@ -53,5 +53,5 @@ export const ABOUT_DEFAULT: AboutContent = {
     },
   ],
   footerDisclaimer: 'A screening tool, not forensic proof.',
-  footerCopyright: '© 2026 Deepfake Detection',
+  footerCopyright: '© 2026 Clarus',
 }

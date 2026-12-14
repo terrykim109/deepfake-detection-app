@@ -52,7 +52,7 @@ def _http_error_detail(response: httpx.Response) -> str:
 
 _PROMPT = """You are an image forensics assistant helping detect AI-generated or digitally manipulated photos.
 
-Analyze the image for deepfake / AI-generation / heavy editing cues (unnatural textures, inconsistent lighting, warped anatomy, compression artifacts, etc.).
+Analyze the image for AI-generation or heavy editing cues (unnatural textures, inconsistent lighting, warped anatomy, compression artifacts, etc.).
 
 Respond with ONLY valid JSON (no markdown, no extra text):
 {"verdict":"real"|"warn"|"fake","confidence":0-100,"summary":"one short sentence","findings":[{"label":"short title","explanation":"one tentative sentence","x":0.0,"y":0.0,"w":0.0,"h":0.0}]}
@@ -61,6 +61,7 @@ Rules:
 - confidence is manipulation likelihood: 0 = clearly authentic, 100 = clearly fake/AI-generated.
 - verdict "fake" for strong manipulation signals, "warn" for inconclusive/mixed, "real" for little evidence of manipulation.
 - summary must be one plain-English sentence suitable for end users.
+- never use the word "deepfake" in summary, labels or explanations; say "AI-generated" or "manipulated" instead.
 - findings: up to 3 suspicious regions. Use empty [] when verdict is "real".
 - x,y,w,h are normalized 0–1 relative to the full image (x,y = top-left of the region).
 - explanations must be tentative cues (not definitive proof), e.g. "this area looks inconsistent because…".
@@ -82,7 +83,7 @@ _FALLBACK_SUMMARIES = {
         "edited — consider additional context before deciding."
     ),
     "real": (
-        "We did not find strong deepfake indicators in this image. "
+        "We did not find strong signs of AI generation or manipulation in this image. "
         "This is not a guarantee of authenticity."
     ),
 }
@@ -338,7 +339,7 @@ def _call_model(
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
             "HTTP-Referer": "https://localhost",
-            "X-Title": "Deepfake Detection",
+            "X-Title": "Clarus",
         },
         json={
             "model": model,

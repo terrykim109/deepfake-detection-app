@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 LANDING_DEFAULT: dict[str, Any] = {
-    "heroTitle": "Deepfake Detection",
-    "heroTagline": "Not every photo is real. Check first.",
+    "heroTitle": "Clarus",
+    "heroTagline": "Not every photo is real. See it clearly.",
     "heroCtaLabel": "Create account",
     "heroCtaHref": "/create-account",
     "heroImageSrc": "/assets/landing-hero.jpg",
@@ -25,7 +25,7 @@ LANDING_DEFAULT: dict[str, Any] = {
     "explainerCtaHref": "/create-account",
     "explainerVisible": True,
     "footerDisclaimer": "A screening tool, not forensic proof.",
-    "footerCopyright": "© 2026 Deepfake Detection",
+    "footerCopyright": "© 2026 Clarus",
 }
 
 ABOUT_DEFAULT: dict[str, Any] = {
@@ -71,7 +71,7 @@ ABOUT_DEFAULT: dict[str, Any] = {
         },
     ],
     "footerDisclaimer": "A screening tool, not forensic proof.",
-    "footerCopyright": "© 2026 Deepfake Detection",
+    "footerCopyright": "© 2026 Clarus",
 }
 
 PAGE_DEFAULTS: dict[str, dict[str, Any]] = {

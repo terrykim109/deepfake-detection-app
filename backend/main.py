@@ -15,7 +15,7 @@ from routers import level_summary
 from routers import public_images
 from temp_images import start_temp_image_sweeper
 
-app = FastAPI(title="Deepfake Detection API")
+app = FastAPI(title="Clarus API")
 
 app.add_middleware(
     CORSMiddleware,

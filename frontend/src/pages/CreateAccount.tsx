@@ -71,7 +71,7 @@ export const CreateAccount: React.FC = () => {
   return (
     <div className="auth-page">
       <aside className="auth-aside">
-        <img src="/assets/logo-teal-dark.png" alt="Deepfake Detection" />
+        <img src="/assets/logo-teal-dark.png" alt="Clarus" />
       </aside>
 
       <main className="auth-main">
