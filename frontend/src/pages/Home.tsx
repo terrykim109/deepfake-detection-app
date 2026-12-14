@@ -155,7 +155,7 @@ export const Home: React.FC = () => {
               {displayName ? `Welcome back, ${displayName}` : 'Welcome back'}
             </h1>
             <p className="home-welcome__subtitle">
-              Review your image analysis activity or start a new deepfake screening.
+              Review your image analysis activity or start a new image screening.
             </p>
           </div>
 

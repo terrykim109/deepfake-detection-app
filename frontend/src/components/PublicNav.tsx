@@ -8,7 +8,7 @@ export const PublicNav: React.FC = () => (
       <span className="landing-brand__mark" aria-hidden="true">
         <img src="/assets/logo-teal-dark.png" alt="" />
       </span>
-      Deepfake Detection
+      Clarus
     </Link>
     <nav className="landing-nav__links" aria-label="Primary">
       <NavLink

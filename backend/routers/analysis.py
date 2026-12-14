@@ -475,7 +475,7 @@ async def run_analysis(
     else:
         detection_error = (
             detection_out.get("error")
-            or "Deepfake detection could not be completed."
+            or "Image analysis could not be completed."
         )
         complete_analysis_request(
             request_id,
