@@ -320,6 +320,7 @@ def summarize_user_analyses(
             "requestId": request_id,
             "resultId": result_id,
             "fileName": record.get("fileName") or None,
+            "originalFileName": record.get("originalFileName") or None,
             "verdict": verdict,
             "verdictLabel": record.get("verdictLabel") or None,
             "confidence": record.get("confidence"),

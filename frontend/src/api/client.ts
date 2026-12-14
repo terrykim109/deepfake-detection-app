@@ -235,6 +235,8 @@ export interface DashboardRecentAnalysis {
   requestId: string | null
   resultId: string | null
   fileName: string | null
+  /** The uploaded file's own name; missing on records saved before it was kept. */
+  originalFileName?: string | null
   verdict: 'real' | 'warn' | 'fake' | null
   verdictLabel: string | null
   confidence: number | null
