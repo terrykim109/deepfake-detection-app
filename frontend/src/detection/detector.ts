@@ -2,6 +2,7 @@
    httpDetector calls the backend /api/analysis/run path (DFD-02). */
 
 import type { ForensicsResult } from "../api/client";
+import type { Teaching } from "../teaching/cues";
 export type Verdict = "real" | "warn" | "fake";
 
 export type AnalysisStage =
@@ -60,6 +61,8 @@ export interface Detection {
   detectionError?: string | null;
   /** Independent forensics engine (metadata/EXIF, ELA, noise, C2PA); session-only on Results. */
   forensics?: ForensicsResult | null;
+  /** Tips for checking the image yourself; session-only on Results. */
+  teaching?: Teaching;
 }
 
 export type OnlineMatchType = "exact" | "visual" | "related";

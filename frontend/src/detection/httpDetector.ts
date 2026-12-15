@@ -127,6 +127,7 @@ export function createHttpDetector(getUserId: () => string | null): Detector {
             onlineSearch,
             detectionError: detectionError ?? null,
             forensics,
+            teaching: res.data.teaching,
           }
         }
 
@@ -150,6 +151,7 @@ export function createHttpDetector(getUserId: () => string | null): Detector {
           onlineSearch,
           detectionError: detectionError ?? null,
           forensics,
+          teaching: res.data.teaching,
         }
       } catch (err) {
         window.clearTimeout(analyzingTimer)

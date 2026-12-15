@@ -391,6 +391,8 @@ export const AppStateProvider: React.FC<{
           detectionError: detection.detectionError ?? null,
           // Session-only forensics (heavy base64 heatmaps) — omitted from History.
           forensics: detection.forensics ?? null,
+          // Session-only tips — omitted from History.
+          teaching: detection.teaching,
           // Persisted scalar summaries (whitelisted; safe for localStorage).
           reverseSearchSummary: toReverseSearchSummary(detection.onlineSearch),
           forensicsSummary: toForensicsSummary(detection.forensics, file.size),

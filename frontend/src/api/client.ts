@@ -4,6 +4,7 @@ import type {
   LandingContent,
   PublishedContentResponse,
 } from '../content/types'
+import type { Teaching, TipLibrary } from '../teaching/cues'
 
 export type {
   AboutContent,
@@ -346,6 +347,7 @@ export interface AnalysisRunResponse {
   detection_error?: string | null
   online_search?: OnlineSearchPayload
   forensics?: ForensicsResult | null
+  teaching?: Teaching
   image?: TempImageInfo
   privacy?: AnalysisPrivacy
   usage?: AnalysisUsage
@@ -544,6 +546,10 @@ export const analysisApi = {
     form.append('outcome', outcome)
     return postForm<AnalysisFinishResponse>('/api/analysis/finish', form)
   },
+}
+
+export const teachingApi = {
+  tips: () => get<TipLibrary>('/api/teaching/tips'),
 }
 
 export interface ForensicsMetadataResult {

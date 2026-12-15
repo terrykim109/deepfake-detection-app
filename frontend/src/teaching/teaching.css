@@ -1,0 +1,49 @@
+/* "What to check" panel on Results. The outer card is .forensics-disclosure. */
+.teaching-heading { margin: var(--space-5) 0 var(--space-3); font-size: var(--fs-md); font-weight: 600; }
+
+.teaching-sections { display: flex; flex-direction: column; gap: var(--space-3); }
+
+.teaching-section { border: 1px solid var(--borders); border-radius: var(--radius-md); }
+
+.teaching-section__summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  list-style: none;
+}
+.teaching-section__summary::-webkit-details-marker { display: none; }
+.teaching-section__summary:hover { background: var(--subtle-bg); }
+
+.teaching-section__title { font-weight: 600; }
+.teaching-section__title::before {
+  content: "";
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-right: var(--space-3);
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  vertical-align: 0.15em;
+  transform: rotate(-45deg);
+}
+.teaching-section[open] > .teaching-section__summary .teaching-section__title::before { transform: rotate(45deg); }
+
+.teaching-section__count,
+.teaching-section__note,
+.teaching-note { font-size: var(--fs-sm); color: var(--secondary-text); }
+.teaching-section__note { grid-column: 1 / -1; }
+.teaching-note { margin: calc(-1 * var(--space-2)) 0 var(--space-3); }
+
+.teaching-tips { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.teaching-section > .teaching-tips { padding: var(--space-2) var(--space-4) var(--space-4); }
+
+.teaching-tip { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-3); border-left: 3px solid var(--accent); font-size: var(--fs-sm); line-height: 1.5; }
+.teaching-tip h4 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.teaching-tip p { margin: 0; }
+.teaching-tip__why { color: var(--secondary-text); }
+
+.teaching-more { margin-top: var(--space-4); font-size: var(--fs-sm); }
+.teaching-more a { color: var(--link); text-decoration: underline; }

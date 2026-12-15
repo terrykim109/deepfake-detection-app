@@ -9,6 +9,7 @@ import { useAppState } from '../state/AppState'
 import { HISTORY_NAME_MAX_LENGTH } from '../state/historyNames'
 import { Button, CheckCircleIcon, InfoIcon, TextField } from '../components/ui'
 import { LevelSummary } from '../summary/LevelSummary'
+import { TeachingPanel } from '../teaching/TeachingPanel'
 import { cx } from '../components/ui/cx'
 import '../styles/forensicsTest.css'
 
@@ -239,6 +240,8 @@ export const Results: React.FC = () => {
           <LevelSummary key={`${currentResult.id}:${previewUrl ?? 'no-preview'}`} result={currentResult} previewUrl={previewUrl} />
         </div>
       </div>
+
+      <TeachingPanel key={currentResult.id} result={currentResult} />
 
       {currentResult.forensics && (
         <details className="ui-card ui-card--pad-lg forensics-disclosure">
