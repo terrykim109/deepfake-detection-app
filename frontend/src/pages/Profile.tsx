@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppShell } from "../components/AppShell";
 import { ChangePasswordModal } from "../components/ChangePasswordModal";
+import { DeleteAccountCard } from "../components/DeleteAccountCard";
 import { MemberSince } from "../components/MemberSince";
 import { useAppState } from "../state/AppState";
 import {
@@ -234,6 +235,8 @@ export const Profile: React.FC = () => {
             Change password
           </Button>
         </Card>
+
+        <DeleteAccountCard />
       </div>
 
       {changingPassword && (

@@ -548,6 +548,12 @@ export const analysisApi = {
   },
 }
 
+export const accountApi = {
+  /** Deletes the signed-in account and all its data. `confirm` is the phrase the user typed. */
+  delete: (confirm: string, idToken?: string) =>
+    request<{ ok: boolean }>(`/api/account?confirm=${encodeURIComponent(confirm)}`, { method: 'DELETE' }, idToken),
+}
+
 export const teachingApi = {
   tips: () => get<TipLibrary>('/api/teaching/tips'),
 }

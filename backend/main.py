@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from auth_dependency import get_current_user
 from firebase_config import db
+from routers import account
 from routers import auth
 from routers import users
 from routers import analysis
@@ -37,6 +38,7 @@ app.add_middleware(
 # Include auth router
 app.include_router(auth.router, prefix="/api")
 app.include_router(users.router, prefix="/api")
+app.include_router(account.router, prefix="/api")
 app.include_router(analysis.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(content.router, prefix="/api")
