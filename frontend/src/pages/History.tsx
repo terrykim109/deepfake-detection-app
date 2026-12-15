@@ -61,7 +61,9 @@ export const History: React.FC = () => {
         ? sortedHistory.filter((row) => row.verdict === 'real')
         : sortedHistory
   const filteredHistory = normalizedSearch
-    ? categoryHistory.filter((row) => row.fileName.toLowerCase().includes(normalizedSearch))
+    ? categoryHistory.filter((row) =>
+        [row.fileName, row.originalFileName].some((name) => name?.toLowerCase().includes(normalizedSearch)),
+      )
     : categoryHistory
   const pageCount = Math.max(1, Math.ceil(filteredHistory.length / HISTORY_PAGE_SIZE))
   const visiblePage = Math.min(currentPage, pageCount)
@@ -189,6 +191,10 @@ export const History: React.FC = () => {
                       </span>
                     )}
                     <span className="history-row-time">{row.timestamp}</span>
+                    {/* Renamed since, so say why this row matched */}
+                    {normalizedSearch && !row.fileName.toLowerCase().includes(normalizedSearch) && (
+                      <span className="history-row-time">Original file: {row.originalFileName}</span>
+                    )}
                   </div>
                 </div>
 

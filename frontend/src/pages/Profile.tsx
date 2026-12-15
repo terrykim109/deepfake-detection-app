@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppShell } from "../components/AppShell";
 import { ChangePasswordModal } from "../components/ChangePasswordModal";
+import { MemberSince } from "../components/MemberSince";
 import { useAppState } from "../state/AppState";
 import {
   USERNAME_RULE,
@@ -132,6 +133,7 @@ export const Profile: React.FC = () => {
               {profile.username || "Your profile"}
             </h1>
             {profile.email && <p className="profile-email">{profile.email}</p>}
+            <MemberSince />
           </div>
           <Button
             variant="ghost"
