@@ -13,6 +13,7 @@ from routers import content
 from routers import forensics
 from routers import level_summary
 from routers import public_images
+from routers import teaching
 from temp_images import start_temp_image_sweeper
 
 app = FastAPI(title="Clarus API")
@@ -43,6 +44,8 @@ app.include_router(forensics.router, prefix="/api")
 app.include_router(level_summary.router, prefix="/api")
 # Token-gated temp image bytes for Scrappa (no Firebase auth — short-lived only)
 app.include_router(public_images.router, prefix="/api")
+# General tip library (no auth — static text, no user data)
+app.include_router(teaching.router, prefix="/api")
 
 # Purge abandoned temp uploads so nothing outlives 60 seconds
 start_temp_image_sweeper()

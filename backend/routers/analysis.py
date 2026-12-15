@@ -26,6 +26,7 @@ from analysis_tracking import (
 )
 from config import PUBLIC_BASE_URL
 from detection import DetectionError, get_detector
+from detection.teaching import build_teaching
 from forensics import run_forensics, summarize_forensics
 from helpers import generate_id, log_event, now_iso
 from lens_hosting import publish_for_scrappa
@@ -501,6 +502,8 @@ async def run_analysis(
         except Exception:
             pass
 
+    teaching = await build_teaching(data, forensics_out, detection_out.get("detection"))
+
     return {
         "ok": True,
         "status": "completed" if detection_ok else "partial",
@@ -508,6 +511,7 @@ async def run_analysis(
         "detection_error": detection_error,
         "online_search": online_search,
         "forensics": forensics_out,
+        "teaching": teaching,
         "image": deletion,
         "privacy": {
             "image_deleted": True,
