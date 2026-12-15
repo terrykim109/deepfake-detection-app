@@ -1,6 +1,7 @@
 import sys
 import types
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -233,6 +234,20 @@ from auth_dependency import get_current_user
 from routers import analysis as analysis_router_module
 
 analysis_tracking.analysis_requests_ref = _FAKE_DB.collection("analysis_requests")
+
+
+@pytest.fixture(autouse=True)
+def _use_this_modules_fake_db(monkeypatch):
+    # Other test modules install their own fake collection at import time
+    # (and test_analysis_routes rebinds this ref on import); point
+    # analysis_tracking back at this module's store for every test, mirroring
+    # the autouse fixture in test_analysis_routes.py.
+    monkeypatch.setattr(
+        analysis_tracking,
+        "analysis_requests_ref",
+        _FAKE_DB.collection("analysis_requests"),
+    )
+
 
 app = FastAPI()
 app.include_router(analysis_router_module.router, prefix="/api")
