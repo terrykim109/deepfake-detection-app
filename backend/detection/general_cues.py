@@ -73,7 +73,9 @@ class Cue:
     explanation: str  # ≤ 280 chars
     tip: str  # ≤ 200 chars
     graphic: str
-    topics: tuple[str, ...]  # words that mean a model finding already covers this cue
+    # Words that mean a model finding is about this cue. Avoid general ones such as "texture" or
+    # "pattern": they match labels about fur, wings or clothing, which need a different tip.
+    topics: tuple[str, ...]
     forensics_section: str | None  # metadata | noise | ela | c2pa | None (visual cue)
     condition: Callable[[_Ctx], str | None]  # returns applies_because, or None
     # strong: a fact about the file that stands whatever the verdict; listed first.
@@ -307,7 +309,7 @@ CUES: tuple[Cue, ...] = (
         "Generated skin is often waxy or airbrushed, with no pores, fine wrinkles or small blemishes, "
         "even in sharp photos.",
         "Zoom in on the cheeks and forehead. Real skin shows pores and slight unevenness.",
-        "face-skin", ("skin", "pore", "waxy", "texture"), None, _face),
+        "face-skin", ("skin", "pore", "waxy", "cheek", "forehead", "wrinkle"), None, _face),
     # --- scene (no face) ---
     Cue("hands_fingers", "hands_body", "Hands and fingers",
         "If people appear, check their hands. AI tools often add or merge fingers, bend joints "
@@ -324,17 +326,18 @@ CUES: tuple[Cue, ...] = (
         "to line up in generated scenes.",
         "Follow straight lines across the image. Do they stay straight and meet where they should?",
         "scene-lines", ("line", "architecture", "building", "geometry", "warp"), None, _no_face),
-    Cue("repeated_textures", "scene", "Repeated or melting textures",
-        "Backgrounds such as crowds, foliage or brickwork can repeat, smear, or melt into each "
-        "other in generated images.",
-        "Scan the background for copies of the same object or areas that turn into mush.",
-        "scene-textures", ("background", "texture", "repeat", "pattern"), None, _no_face),
     # --- any image ---
     Cue("lighting_shadows", "lighting", "Inconsistent lighting and shadows",
         "Shadows and highlights should all point to the same light sources. Generated scenes often "
         "mix directions or leave objects without shadows.",
         "Check where shadows fall and whether highlights on different objects agree.",
         "lighting-shadows", ("light", "lighting", "shadow", "highlight", "reflection"), None, _any_visual),
+    # Last, because "background" also turns up in labels about something else ("Background lighting")
+    Cue("repeated_textures", "scene", "Repeated or melting textures",
+        "Backgrounds such as crowds, foliage or brickwork can repeat, smear, or melt into each "
+        "other in generated images.",
+        "Scan the background for copies of the same object or areas that turn into mush.",
+        "scene-textures", ("background", "foliage", "crowd", "repeated", "repeating"), None, _no_face),
 )
 
 

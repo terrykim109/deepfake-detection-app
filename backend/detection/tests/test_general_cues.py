@@ -276,6 +276,26 @@ def test_findings_get_tips_from_the_catalogue():
     assert all(t["tip"] and t["label"] for t in out["finding_tips"])
 
 
+@pytest.mark.parametrize(
+    "label,key",
+    [  # labels returned by the live model for backend/Sample photos/
+        ("Uneven cheek texture", "skin_texture"),
+        ("Blending seam on neck", "jawline_seam"),
+        ("Irregular teeth and mouth", "teeth_lips"),
+        ("Painterly hair and ear detail", "hair_strands"),
+        ("Mushy background faces", "repeated_textures"),
+        ("Stylized background lighting", "lighting_shadows"),
+        ("Inconsistent fur texture", None),
+        ("Wing pattern and color", None),
+        ("Distorted clothing pattern", None),
+        ("Extra antennae", None),
+    ],
+)
+def test_real_labels_get_a_fitting_tip_or_none(label, key):
+    out = select_general_cues(FACE, _camera_photo(), [{"id": "f1", "label": label, "explanation": "x"}], "fake")
+    assert [tip["key"] for tip in out["finding_tips"]] == ([key] if key else [])
+
+
 def test_everyday_use_of_sign_is_not_about_signage():
     findings = [{"id": "f1", "label": "Sign of blending", "explanation": "A sign of editing."}]
     out = select_general_cues(None, _camera_photo(), findings, "fake")
