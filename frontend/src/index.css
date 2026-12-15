@@ -1211,8 +1211,15 @@
 /* Print / Save-as-PDF for a saved result: app chrome removed, forensic
    disclosures expanded (also opened via JS before printing). */
 @page { margin: 18mm; }
+/* Print-only letterhead (see ResultDetail): hidden on screen. The app
+   header carrying the logo is removed in print below, so this carries the
+   Clarus logo to the top of the PDF's first page. Light version, since
+   print forces a white background even in dark theme. */
+.result-print-header { display: none; }
 @media print {
   body { background: #fff; }
+  .result-print-header { display: block; margin-bottom: 6mm; }
+  .result-print-header img { display: block; height: 20mm; width: auto; }
   .app-header,
   .nav-bar,
   .detail-back { display: none !important; }
