@@ -202,6 +202,10 @@ export const ResultDetail: React.FC = () => {
 
   return (
     <AppShell>
+      {/* Print-only letterhead: hidden on screen, shown at the top of Print/Save-PDF. */}
+      <div className="result-print-header">
+        <img src="/assets/logo-teal.png" alt="Clarus" />
+      </div>
       <div className="detail-back">
         <Button variant="link" size="sm" onClick={() => navigate('/history')}>
           <ArrowLeftIcon aria-hidden="true" />
