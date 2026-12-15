@@ -68,6 +68,7 @@ if "firebase_config" not in sys.modules:
     _fake.db = _Db()
     sys.modules["firebase_config"] = _fake
 
+import temp_images  # noqa: E402
 from auth_dependency import get_current_user  # noqa: E402
 from routers import account  # noqa: E402
 
@@ -91,10 +92,13 @@ def _seed():
 
 
 @pytest.fixture
-def env(monkeypatch):
+def env(monkeypatch, tmp_path):
     """A signed-in user "me" next to another user's data; `calls` records the order of steps."""
     state = types.SimpleNamespace(db=_Db(_seed()), calls=[], claims={}, usage={"active": False, "request_timestamps": []})
     monkeypatch.setattr(account, "db", state.db)
+    monkeypatch.setattr(account, "TEMP_UPLOAD_DIR", str(tmp_path))
+    monkeypatch.setattr(temp_images, "TEMP_UPLOAD_DIR", str(tmp_path))
+    state.uploads = tmp_path
     monkeypatch.setattr(account, "get_usage", lambda uid: state.usage)
     monkeypatch.setattr(account, "log_event", lambda *a, **k: state.calls.append(("log", a, k)))
     monkeypatch.setattr(account.auth, "revoke_refresh_tokens", lambda uid: state.calls.append(("revoke", uid)))
@@ -151,6 +155,17 @@ def test_large_histories_are_deleted_in_batches(env):
     env.db.data["analysis_requests"] = {f"r{i}": {"userId": "me"} for i in range(1001)}
     assert _delete().status_code == 200
     assert env.db.data["analysis_requests"] == {}
+
+
+def test_removes_this_users_upload_records_and_photos(env):
+    def upload(uid):
+        return temp_images.store_temp_image(user_id=uid, filename=f"{uid}.jpg", content_type="image/jpeg", data=b"x")
+
+    analyzed, abandoned, theirs = upload("me"), upload("me"), upload("other")
+    temp_images.delete_temp_image(analyzed["image_id"], reason="analysis_complete")  # leaves its record
+    assert _delete().status_code == 200
+    left = sorted(path.name for path in env.uploads.iterdir())
+    assert left == [f"{theirs['image_id']}.json", f"{theirs['image_id']}__other.jpg"]
 
 
 def test_admins_must_be_demoted_first(env):

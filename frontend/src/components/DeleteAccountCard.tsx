@@ -73,7 +73,7 @@ const DeleteAccountModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   if (stage === 'done') {
     /* A full page load instead of the app's signOut(), which would log a
        "logged out" event under the id we just deleted. */
-    const leave = () => window.location.assign('/login')
+    const leave = () => window.location.assign('/')
     return (
       <Modal
         title="Account deleted"

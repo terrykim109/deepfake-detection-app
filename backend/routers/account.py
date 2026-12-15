@@ -1,12 +1,15 @@
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from firebase_admin import auth
 
 from analysis_limits import get_usage
 from auth_dependency import get_current_user
+from config import TEMP_UPLOAD_DIR
 from firebase_config import db
 from helpers import log_event
+from temp_images import delete_temp_image, get_temp_meta
 
 router = APIRouter(tags=["account"])
 
@@ -33,7 +36,17 @@ def _analysis_running(user_id: str) -> bool:
     return datetime.now(timezone.utc) - latest < _ANALYSIS_WINDOW
 
 
+def _delete_upload_records(user_id: str) -> None:
+    """Photos are deleted within a minute, but temp_images keeps a record (user id, file name) of each."""
+    for record in Path(TEMP_UPLOAD_DIR).glob("IMG*.json"):
+        if (get_temp_meta(record.stem) or {}).get("user_id") == user_id:
+            # The photo first: without its record, nothing would know to delete it
+            delete_temp_image(record.stem, reason="account_deleted")
+            record.unlink(missing_ok=True)
+
+
 def _delete_user_data(user_id: str) -> None:
+    _delete_upload_records(user_id)
     for collection, field in _OWNED_RECORDS:
         query = db.collection(collection).where(field, "==", user_id).limit(_BATCH_SIZE)
         while docs := list(query.stream()):
