@@ -73,8 +73,7 @@
 .learn-nav__links {
   position: absolute;
   inset-block-start: 100%;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
   min-width: max-content;
   background: var(--hero);
   border-radius: var(--radius-md);
