@@ -615,7 +615,14 @@ def test_complete_analysis_request_persists_reverse_and_forensics_summaries_safe
         "totalBlockCount": None,
     }
     assert forensics["edges"]["maxEdgeDensity"] == 99.0
-    assert forensics["c2pa"] == {"available": None, "found": True, "claimGenerator": "Some Generator 1.0"}
+    # Legacy shape (no status): kept, with status unknown.
+    assert forensics["c2pa"] == {
+        "available": None,
+        "found": True,
+        "status": None,
+        "aiContent": None,
+        "claimGenerator": "Some Generator 1.0",
+    }
 
     blob = json.dumps(saved)
     for forbidden in ("SECRET", "SecretSoft", "SecretCam", "GPSLatitude", "image_base64", "2026-01-01"):
@@ -675,7 +682,7 @@ def test_history_returns_summaries_and_old_records_stay_valid():
                           "stdBlockVariance": None, "outlierBlockCount": None, "totalBlockCount": None},
                 "edges": {"available": False, "meanEdgeDensity": None, "stdEdgeDensity": None,
                           "maxEdgeDensity": None, "outlierBlockCount": None, "totalBlockCount": None},
-                "c2pa": {"available": True, "found": False, "claimGenerator": None},
+                "c2pa": {"available": True, "found": False, "status": "none", "claimGenerator": None},
             },
         }
     )
@@ -697,6 +704,8 @@ def test_history_returns_summaries_and_old_records_stay_valid():
     assert item["forensicsSummary"]["c2pa"] == {
         "available": True,
         "found": False,
+        "status": "none",
+        "aiContent": None,
         "claimGenerator": None,
     }
 

@@ -31,3 +31,24 @@ def test_analyze_noise_on_corrupt_bytes():
 
     assert result["available"] is False
     assert "error" in result
+
+
+def test_learn_grid_uses_the_same_method_as_the_live_check():
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from forensics.local_outliers import local_outlier_mask
+    from forensics.noise import noise_block_grid
+
+    rng = np.random.default_rng(1)
+    buffer = io.BytesIO()
+    Image.fromarray(rng.integers(0, 255, (64, 96, 3), dtype=np.uint8)).save(buffer, "PNG")
+    data = buffer.getvalue()
+
+    grid = noise_block_grid(data)
+    live = analyze_noise(data)
+
+    assert live["mean_block_variance"] == float(grid.mean())
+    assert live["outlier_block_count"] == int(local_outlier_mask(grid).sum())

@@ -55,6 +55,10 @@ def detect_edges(image_bytes: bytes) -> dict[str, Any]:
         outlier_count = int(outlier_mask.sum())
         total_block_count = int(block_density.size)
 
+        # Colour per pixel: edge strength is measured per pixel, and a sharp map
+        # shows the outlines of what is in the image, which is what users need to
+        # judge whether the other maps light up just because an area is detailed.
+        # The outlier outlines stay per block, because outliers are found per block.
         normalized = cv2.normalize(magnitude, None, 0, 255, cv2.NORM_MINMAX)
         heatmap = cv2.applyColorMap(normalized.astype(np.uint8), cv2.COLORMAP_JET)
         draw_outlier_outlines(heatmap, outlier_mask, BLOCK_SIZE)

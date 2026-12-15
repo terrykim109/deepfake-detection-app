@@ -1256,6 +1256,11 @@
   transform: rotate(-45deg); transition: transform 0.15s ease;
 }
 .detail-sub[open] > summary::before { transform: rotate(45deg); }
+.detail-section .ui-alert { margin-bottom: var(--space-4); }
+.detail-alert-text { margin: 0; }
+.detail-section > .detail-kv + .detail-section-note { margin-top: var(--space-3); }
+.detail-sub h5 { font-size: var(--fs-sm); font-weight: 600; color: var(--text-strong); margin: var(--space-4) 0 var(--space-2); }
+.detail-sub .detail-kv + .detail-section-note { margin-top: var(--space-2); }
 @media (max-width: 767px) {
   .detail-section { padding: var(--space-5); }
   .detail-kv { grid-template-columns: minmax(120px, 1fr) 1.6fr; }
@@ -2172,3 +2177,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Content credentials (C2PA) heading and notes on the History detail page */
+.detail-origin__explainer { margin-bottom: var(--space-3); }
+.detail-origin__trust { margin-top: var(--space-2); }
+.detail-section h4 + .detail-sub > h5 { margin-top: 0; }

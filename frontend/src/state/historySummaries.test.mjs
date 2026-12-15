@@ -41,7 +41,15 @@ const fullForensics = {
     total_block_count: 1875,
     block_size: 16,
   },
-  c2pa: { found: true, detail: 'detected', claim_generator: 'Some Generator 1.0' },
+  c2pa: {
+    available: true,
+    found: true,
+    status: 'valid',
+    detail: 'Content credentials were found and match this file.',
+    claim_generator: 'Some Generator 1.0',
+    signer: 'SecretSigner',
+    ai_content: 'generated',
+  },
 }
 
 test('toForensicsSummary keeps scalars and drops EXIF/identifiers/heatmaps', () => {
@@ -56,9 +64,11 @@ test('toForensicsSummary keeps scalars and drops EXIF/identifiers/heatmaps', () 
   assert.equal(summary.noise.meanBlockVariance, null)
   assert.equal(summary.c2pa.available, true)
   assert.equal(summary.c2pa.claimGenerator, 'Some Generator 1.0')
+  assert.equal(summary.c2pa.status, 'valid')
+  assert.equal(summary.c2pa.aiContent, 'generated')
 
   const blob = JSON.stringify(summary)
-  for (const forbidden of ['SECRET', 'SecretSoft', 'SecretMake', '51.5', 'image_base64', '2026:01:01']) {
+  for (const forbidden of ['SECRET', 'SecretSoft', 'SecretMake', 'SecretSigner', '51.5', 'image_base64', '2026:01:01']) {
     assert.ok(!blob.includes(forbidden), `must not leak ${forbidden}`)
   }
 })
@@ -76,38 +86,39 @@ test('toForensicsSummary / toReverseSearchSummary handle missing payloads', () =
   )
 })
 
-test('C2PA availability: completed-no-signature vs unavailable vs legacy unknown', () => {
-  // Completed, nothing found (live detail-string shape, no `available` key)
+test('C2PA: completed vs failed vs legacy records', () => {
+  // Completed, nothing found
   const done = toForensicsSummary({
     ...fullForensics,
-    c2pa: { found: false, detail: 'No content credentials (C2PA manifest) detected.', claim_generator: null },
+    c2pa: { available: true, found: false, status: 'none', detail: 'No content credentials', claim_generator: null },
   })
   assert.equal(done.c2pa.available, true)
   assert.equal(done.c2pa.found, false)
+  assert.equal(done.c2pa.status, 'none')
 
-  // Failed check (live failure detail shape)
-  const failed = toForensicsSummary({
-    ...fullForensics,
-    c2pa: { found: false, detail: 'C2PA check failed: boom', claim_generator: null },
-  })
+  // _safe() failure shape
+  const failed = toForensicsSummary({ ...fullForensics, c2pa: { available: false, error: 'boom' } })
   assert.equal(failed.c2pa.available, false)
   assert.equal(failed.c2pa.found, false)
+  assert.equal(failed.c2pa.status, null)
 
-  // Explicit available flag (backend-persisted shape) is preserved
-  assert.equal(
-    normalizeForensicsSummary({ c2pa: { available: false, found: false, claimGenerator: null } }).c2pa.available,
-    false,
-  )
-  assert.equal(
-    normalizeForensicsSummary({ c2pa: { available: true, found: false, claimGenerator: null } }).c2pa.available,
-    true,
-  )
+  // Legacy persisted summary without the new fields -> unknown (null), not false
+  const legacy = normalizeForensicsSummary({ c2pa: { found: true, claimGenerator: 'Old' } }).c2pa
+  assert.equal(legacy.available, null)
+  assert.equal(legacy.status, null)
+  assert.equal(legacy.aiContent, null)
+  assert.equal(legacy.found, true)
 
-  // Legacy persisted summary without the field -> unknown (null), not false
-  assert.equal(
-    normalizeForensicsSummary({ c2pa: { found: false, claimGenerator: null } }).c2pa.available,
-    null,
-  )
+  // Values outside the whitelist are dropped
+  const odd = normalizeForensicsSummary({ c2pa: { status: 'trusted!', aiContent: 'maybe' } }).c2pa
+  assert.equal(odd.status, null)
+  assert.equal(odd.aiContent, null)
+})
+
+test('ELA applicability is kept, and unknown for older records', () => {
+  const png = toForensicsSummary({ ...fullForensics, ela: { ...fullForensics.ela, applicable: false } })
+  assert.equal(png.ela.applicable, false)
+  assert.equal(normalizeForensicsSummary({ ela: { available: true } }).ela.applicable, null)
 })
 
 test('normalizers tolerate older records without the new fields', () => {

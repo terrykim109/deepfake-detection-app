@@ -7,9 +7,9 @@ import { SettingsMenu } from './SettingsMenu'
 /* The logo has no background, so the dark theme swaps in the version
    with a white wordmark (layout.css) */
 export const Logo: React.FC<{ to?: string }> = ({ to = '/' }) => (
-  <Link className="app-logo" to={to} aria-label="Deepfake Detection home">
-    <img className="app-logo__light" src="/assets/logo-teal.png" alt="Deepfake Detection" />
-    <img className="app-logo__dark" src="/assets/logo-teal-dark.png" alt="Deepfake Detection" />
+  <Link className="app-logo" to={to} aria-label="Clarus home">
+    <img className="app-logo__light" src="/assets/logo-teal.png" alt="Clarus" />
+    <img className="app-logo__dark" src="/assets/logo-teal-dark.png" alt="Clarus" />
   </Link>
 )
 

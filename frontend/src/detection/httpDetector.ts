@@ -116,7 +116,7 @@ export function createHttpDetector(getUserId: () => string | null): Detector {
             confidence: 0,
             summary:
               detectionError ||
-              'Deepfake detection could not be completed for this image. Online search results are shown below when available.',
+              'Image analysis could not be completed for this image. Online search results are shown below when available.',
             provider: res.data.provider,
             createdAt: new Date().toISOString(),
             imageDeleted: privacy?.image_deleted ?? true,
@@ -135,6 +135,7 @@ export function createHttpDetector(getUserId: () => string | null): Detector {
         return {
           id: result.id,
           fileName: result.file_name,
+          originalFileName: result.original_file_name,
           verdict,
           verdictLabel: result.verdict_label,
           confidence: result.confidence,

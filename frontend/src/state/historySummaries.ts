@@ -4,6 +4,8 @@
    scalar fields only — never raw EXIF, GPS, identifiers, or base64 heatmaps. */
 
 import type {
+  C2paAiContent,
+  C2paStatus,
   ForensicsResult,
   ForensicsSummary,
   ReverseSearchSummary,
@@ -25,6 +27,13 @@ function strOrNull(value: unknown, limit = 100): string | null {
   const text = value.trim()
   return text ? text.slice(0, limit) : null
 }
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | null {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : null
+}
+
+const C2PA_STATUSES: readonly C2paStatus[] = ['none', 'valid', 'invalid', 'unverified']
+const C2PA_AI_CONTENT: readonly C2paAiContent[] = ['generated', 'composite']
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
@@ -69,6 +78,7 @@ export function normalizeForensicsSummary(value: unknown): ForensicsSummary | nu
     },
     ela: {
       available: Boolean(ela.available),
+      applicable: typeof ela.applicable === 'boolean' ? ela.applicable : null,
       meanError: numOrNull(ela.meanError),
       maxError: numOrNull(ela.maxError),
       jpegQuality: intOrNull(ela.jpegQuality),
@@ -94,6 +104,8 @@ export function normalizeForensicsSummary(value: unknown): ForensicsSummary | nu
       // null = unknown (legacy records persisted before this field existed)
       available: typeof c2pa.available === 'boolean' ? c2pa.available : null,
       found: Boolean(c2pa.found),
+      status: oneOf(c2pa.status, C2PA_STATUSES),
+      aiContent: oneOf(c2pa.aiContent, C2PA_AI_CONTENT),
       claimGenerator: strOrNull(c2pa.claimGenerator, 200),
     },
   }
@@ -135,6 +147,7 @@ export function toForensicsSummary(
     },
     ela: {
       available: Boolean(ela?.available),
+      applicable: ela?.applicable ?? null,
       meanError: ela?.mean_error ?? null,
       maxError: ela?.max_error ?? null,
       jpegQuality: ela?.jpeg_quality ?? null,
@@ -157,13 +170,12 @@ export function toForensicsSummary(
       totalBlockCount: edges?.total_block_count ?? null,
     },
     c2pa: {
-      // Live check_c2pa() has no `available` key: success detail vs
-      // "C2PA check failed: …" failure detail (mirrors backend helper).
-      available:
-        typeof c2pa?.available === 'boolean'
-          ? c2pa.available
-          : Boolean(c2pa?.detail) && !c2pa.detail.startsWith('C2PA check failed'),
+      // check_c2pa() always reports `available`; a _safe() failure reports false.
+      available: Boolean(c2pa?.available),
       found: Boolean(c2pa?.found),
+      status: c2pa?.status ?? null,
+      aiContent: c2pa?.ai_content ?? null,
+      // The signer is deliberately not persisted (may identify a person or device).
       claimGenerator: c2pa?.claim_generator ?? null,
     },
   })

@@ -12,7 +12,14 @@ def local_outlier_mask(
     grid: np.ndarray,
     radius: int = LOCAL_NEIGHBOR_RADIUS,
     threshold: float = LOCAL_DEVIATION_THRESHOLD,
+    min_difference: float = 0.0,
 ) -> np.ndarray:
+    """
+    min_difference: a block must also differ from its neighbours' median by at
+    least this much, in the grid's own units. On a very even grid the spread
+    between neighbours is tiny, so without it meaningless differences count as
+    outliers. 0 keeps the purely relative rule.
+    """
     if grid.size == 0:
         return np.zeros_like(grid, dtype=bool)
 
@@ -31,8 +38,9 @@ def local_outlier_mask(
     noise_floor = value_range * 0.01
     denominator = np.maximum(np.maximum(local_mad, noise_floor), 1e-9)
 
-    deviation = np.abs(grid - local_median) / denominator
-    return deviation >= threshold
+    difference = np.abs(grid - local_median)
+    deviation = difference / denominator
+    return (deviation >= threshold) & (difference >= min_difference)
 
 
 def count_local_outliers(
