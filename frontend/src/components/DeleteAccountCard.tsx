@@ -9,6 +9,9 @@ import { Alert, Button, Card, CheckCircleIcon, TextField, TrashIcon } from './ui
 /* Must match CONFIRM_PHRASE in backend/routers/account.py */
 const CONFIRM_PHRASE = 'DELETE'
 
+const SESSION_ERROR =
+  'We couldn’t confirm your login, so nothing was deleted. Please try again. If it keeps happening, log out and log back in.'
+
 /** Remove what this browser keeps about a deleted account. Display settings stay. */
 async function forgetAccount(userId: string) {
   try {
@@ -57,12 +60,15 @@ const DeleteAccountModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     if (!user || busy || phrase !== CONFIRM_PHRASE) return
     setStage('deleting')
     setError('')
-    // The session's token lasts an hour and is never renewed, so ask Firebase for a new one.
+    // The session's token lasts an hour and is never renewed, so let Firebase renew it if it's about
+    // to run out. Don't force a new one: the server refuses a token issued "in the future", which a
+    // brand-new token is whenever the server's clock runs slightly behind Google's.
     const fbUser = auth.currentUser?.uid === user.user_id ? auth.currentUser : null
-    const idToken = await fbUser?.getIdToken(true).catch(() => undefined)
+    const idToken = await fbUser?.getIdToken().catch(() => undefined)
     const { error: failure } = await accountApi.delete(phrase, idToken)
     if (failure) {
-      setError(failure)
+      // auth_dependency.py's login errors all mention a token, which means nothing to users
+      setError(/token/i.test(failure) ? SESSION_ERROR : failure)
       setStage('confirm')
       return
     }
