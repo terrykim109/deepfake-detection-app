@@ -18,7 +18,7 @@ from detection.base import DetectionError, DetectionResult
 _OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 _TIMEOUT_SECONDS = 45.0
 # Room for verdict/summary plus up to 3 region findings (truncated JSON drops findings).
-_MAX_TOKENS = 1600
+_MAX_TOKENS = 5000  # Includes the model's hidden reasoning, which alone can pass 3000
 _TEMPERATURE = 0.2  # Keep responses relatively consistent
 _MAX_FINDINGS = 3  # Maximum suspicious regions retained per result
 _DISAGREEMENT_THRESHOLD = 30 
