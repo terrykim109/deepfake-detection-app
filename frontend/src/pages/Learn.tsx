@@ -23,6 +23,19 @@ const asset = deepfakeData as LearnAsset;
 const IMAGE_SRC = "/assets/learn/fake-image.jpg";
 const SIGNALS: LearnSignal[] = ["ela", "noise", "edges"];
 
+/** The pixel signals plus a whole-file view for C2PA and metadata. */
+type LearnTab = LearnSignal | "provenance";
+const TABS: LearnTab[] = [...SIGNALS, "provenance"];
+const TAB_LABELS: Record<LearnTab, string> = {
+  ...LEARN_SIGNAL_LABELS,
+  provenance: "C2PA & metadata",
+};
+const TAB_EXPLANATIONS: Record<LearnTab, string> = {
+  ...LEARN_SIGNAL_EXPLANATIONS,
+  provenance:
+    "Reads the information stored in the file itself: content credentials (C2PA) and camera/editing details (EXIF).",
+};
+
 function gridStats(grid: number[][]): GridStats {
   const flat = grid.flat();
   const sorted = [...flat].sort((a, b) => a - b);
@@ -87,10 +100,54 @@ const signalSummaries: Record<LearnSignal, SignalSummary> = {
   edges: summarizeSignal(asset.edge_grid, stats.edges),
 };
 
+/** Whole-file view: the sample's C2PA result and metadata, laid out like the Results page. */
+const FileInformation: React.FC = () => {
+  const { c2pa, metadata } = asset;
+  const exifCount = metadata.exif ? Object.keys(metadata.exif).length : 0;
+  return (
+    <>
+      <h4>Content credentials (C2PA)</h4>
+      <p>
+        {c2pa.detail}
+        {c2pa.claim_generator && <> Generator: {c2pa.claim_generator}</>}
+      </p>
+
+      <h4>Metadata / EXIF</h4>
+      <dl className="learn-kv">
+        <dt>Format</dt>
+        <dd>{metadata.file_info?.format ?? "—"}</dd>
+        <dt>Dimensions</dt>
+        <dd>
+          {metadata.file_info
+            ? `${metadata.file_info.width} × ${metadata.file_info.height}`
+            : "—"}
+        </dd>
+        <dt>Camera make</dt>
+        <dd>{metadata.camera_make ?? "—"}</dd>
+        <dt>Camera model</dt>
+        <dd>{metadata.camera_model ?? "—"}</dd>
+        <dt>Software</dt>
+        <dd>{metadata.software ?? "—"}</dd>
+        <dt>Date taken</dt>
+        <dd>{metadata.date_taken ?? "—"}</dd>
+        <dt>GPS data present</dt>
+        <dd>{metadata.has_gps ? "Yes" : "No"}</dd>
+      </dl>
+      {exifCount > 0 && (
+        <details className="forensics-raw">
+          <summary>All EXIF tags ({exifCount})</summary>
+          <pre>{JSON.stringify(metadata.exif, null, 2)}</pre>
+        </details>
+      )}
+    </>
+  );
+};
+
 export const Learn: React.FC = () => {
   const [pinnedCell, setPinnedCell] = useState<LearnCell | null>(null);
   const [hoverCell, setHoverCell] = useState<LearnCell | null>(null);
-  const [activeSignal, setActiveSignal] = useState<LearnSignal>("ela");
+  const [activeSignal, setActiveSignal] = useState<LearnTab>("ela");
+  const pixelSignal = activeSignal === "provenance" ? null : activeSignal;
 
   // Pins a specific block (0-indexed) and switches to the signal it's discussed
   // under, so explanation text can link directly to the block it's describing.
@@ -110,7 +167,7 @@ export const Learn: React.FC = () => {
     <AppShell>
       <PageHeader
         title="Sample Forensics"
-        subtitle="Learn how to understand the flagged areas in the forensics section."
+        subtitle="Learn how image forensics works."
       />
 
       <div className="learn-layout">
@@ -121,45 +178,48 @@ export const Learn: React.FC = () => {
             onCellChange={setHoverCell}
             onCellClick={setPinnedCell}
             pinnedCell={pinnedCell}
-            activeSignal={activeSignal}
+            activeSignal={pixelSignal}
             stats={stats}
           />
         </div>
 
         <div className="learn-layout__teach">
           <div className="learn-teach">
-            <h3>Selected block</h3>
+            <h3>{pixelSignal ? "Selected block" : "File information"}</h3>
 
             <div
               className="learn-teach__signal-controls"
               role="group"
               aria-label="Signal to emphasize"
             >
-              {SIGNALS.map((signal) => (
-                <div className="learn-tooltip-wrap" key={signal}>
+              {TABS.map((tab) => (
+                <div className="learn-tooltip-wrap" key={tab}>
                   <Button
                     type="button"
-                    variant={activeSignal === signal ? "primary" : "ghost"}
+                    variant={activeSignal === tab ? "primary" : "ghost"}
                     size="sm"
-                    aria-pressed={activeSignal === signal}
-                    onClick={() => setActiveSignal(signal)}
+                    aria-pressed={activeSignal === tab}
+                    onClick={() => setActiveSignal(tab)}
                   >
-                    {LEARN_SIGNAL_LABELS[signal]}
+                    {TAB_LABELS[tab]}
                   </Button>
                   <span className="learn-tooltip" role="tooltip">
-                    {LEARN_SIGNAL_EXPLANATIONS[signal]}
+                    <strong>{TAB_LABELS[tab]}</strong>
+                    <span>{TAB_EXPLANATIONS[tab]}</span>
                   </span>
                 </div>
               ))}
             </div>
 
-            {pinnedCell ? (
+            {!pixelSignal ? (
+              <FileInformation />
+            ) : pinnedCell ? (
               (() => {
                 const detail = describeMeaningDetail(
-                  gridForSignal(asset, activeSignal),
+                  gridForSignal(asset, pixelSignal),
                   pinnedCell.row,
                   pinnedCell.col,
-                  stats[activeSignal],
+                  stats[pixelSignal],
                 );
                 const flagged = detail.tone === "flagged";
                 const vsNeighbors = compareMagnitude(
@@ -250,84 +310,86 @@ export const Learn: React.FC = () => {
             )}
           </div>
 
-          <div className="learn-teach__readout" aria-live="polite">
-            {(() => {
-              const displayCell = hoverCell ?? pinnedCell;
-              if (!displayCell) {
-                return (
-                  <p className="learn-teach__hint">
-                    Move your cursor over the image to inspect a region.
-                  </p>
-                );
-              }
+          {pixelSignal && (
+            <div className="learn-teach__readout" aria-live="polite">
+              {(() => {
+                const displayCell = hoverCell ?? pinnedCell;
+                if (!displayCell) {
+                  return (
+                    <p className="learn-teach__hint">
+                      Move your cursor over the image to inspect a region.
+                    </p>
+                  );
+                }
 
-              const elaMeaning = describeMeaning(
-                asset.ela_grid,
-                displayCell.row,
-                displayCell.col,
-                stats.ela,
-              );
-              const noiseMeaning = describeMeaning(
-                asset.noise_grid,
-                displayCell.row,
-                displayCell.col,
-                stats.noise,
-              );
-              const edgesMeaning = describeMeaning(
-                asset.edge_grid,
-                displayCell.row,
-                displayCell.col,
-                stats.edges,
-              );
-              return (
-                <>
-                  <dl className="learn-kv">
-                    <dt>Region</dt>
-                    <dd>
-                      row {displayCell.row + 1} / col {displayCell.col + 1}
-                    </dd>
-                    <dt>ELA (block mean diff)</dt>
-                    <dd>
-                      <span className="learn-kv__value">
-                        {displayCell.ela.toFixed(2)}
-                      </span>
-                      <span
-                        className={`learn-kv__meaning learn-kv__meaning--${elaMeaning.tone}`}
-                      >
-                        {elaMeaning.label}
-                      </span>
-                    </dd>
-                    <dt>Noise (block variance)</dt>
-                    <dd>
-                      <span className="learn-kv__value">
-                        {displayCell.noise.toFixed(2)}
-                      </span>
-                      <span
-                        className={`learn-kv__meaning learn-kv__meaning--${noiseMeaning.tone}`}
-                      >
-                        {noiseMeaning.label}
-                      </span>
-                    </dd>
-                    <dt>Edge density (gradient magnitude)</dt>
-                    <dd>
-                      <span className="learn-kv__value">
-                        {displayCell.edges.toFixed(2)}
-                      </span>
-                      <span
-                        className={`learn-kv__meaning learn-kv__meaning--${edgesMeaning.tone}`}
-                      >
-                        {edgesMeaning.label}
-                      </span>
-                    </dd>
-                  </dl>
-                  <p className="learn-teach__explain">
-                    <strong>{LEARN_SIGNAL_LABELS[activeSignal]}:</strong>{" "}
-                    {LEARN_SIGNAL_EXPLANATIONS[activeSignal]}
-                  </p>
-                </>
-              );
-            })()}
-          </div>
+                const elaMeaning = describeMeaning(
+                  asset.ela_grid,
+                  displayCell.row,
+                  displayCell.col,
+                  stats.ela,
+                );
+                const noiseMeaning = describeMeaning(
+                  asset.noise_grid,
+                  displayCell.row,
+                  displayCell.col,
+                  stats.noise,
+                );
+                const edgesMeaning = describeMeaning(
+                  asset.edge_grid,
+                  displayCell.row,
+                  displayCell.col,
+                  stats.edges,
+                );
+                return (
+                  <>
+                    <dl className="learn-kv">
+                      <dt>Region</dt>
+                      <dd>
+                        row {displayCell.row + 1} / col {displayCell.col + 1}
+                      </dd>
+                      <dt>ELA (block mean diff)</dt>
+                      <dd>
+                        <span className="learn-kv__value">
+                          {displayCell.ela.toFixed(2)}
+                        </span>
+                        <span
+                          className={`learn-kv__meaning learn-kv__meaning--${elaMeaning.tone}`}
+                        >
+                          {elaMeaning.label}
+                        </span>
+                      </dd>
+                      <dt>Noise (block variance)</dt>
+                      <dd>
+                        <span className="learn-kv__value">
+                          {displayCell.noise.toFixed(2)}
+                        </span>
+                        <span
+                          className={`learn-kv__meaning learn-kv__meaning--${noiseMeaning.tone}`}
+                        >
+                          {noiseMeaning.label}
+                        </span>
+                      </dd>
+                      <dt>Edge density (gradient magnitude)</dt>
+                      <dd>
+                        <span className="learn-kv__value">
+                          {displayCell.edges.toFixed(2)}
+                        </span>
+                        <span
+                          className={`learn-kv__meaning learn-kv__meaning--${edgesMeaning.tone}`}
+                        >
+                          {edgesMeaning.label}
+                        </span>
+                      </dd>
+                    </dl>
+                    <p className="learn-teach__explain">
+                      <strong>{LEARN_SIGNAL_LABELS[pixelSignal]}:</strong>{" "}
+                      {LEARN_SIGNAL_EXPLANATIONS[pixelSignal]}
+                    </p>
+                  </>
+                );
+              })()}
+            </div>
+          )}
         </div>
       </div>
 
@@ -416,6 +478,23 @@ export const Learn: React.FC = () => {
               further, but they are not enough to conclude that the headphones
               were edited into the image.
             </p>
+            <br />
+            <h3>When is this check less reliable?</h3>
+            <br />
+            <p>
+              ELA is most meaningful for a JPEG that has been saved only once or
+              twice. It is not meaningful for PNG files or screenshots.
+            </p>
+            <p>
+              Areas can also stand out because of sharp edges, text, or a
+              different compression history, and any image that was resized,
+              filtered, or saved several times can show uneven results. A bright
+              or unusual area is a question to ask, not evidence of editing.
+            </p>
+            <p>
+              ELA also does not reliably expose AI-generated images, so an image
+              with no unusual areas is not proven to be real.
+            </p>
           </div>
         )}
 
@@ -452,20 +531,33 @@ export const Learn: React.FC = () => {
             <h3>Could these areas indicate editing?</h3>
             <br />
             <p>
-              It could be an good indicator. Manual edits can change the small
+              It could be a good indicator. Manual edits can change the small
               details and noise patterns within an image.
             </p>
             <p>
               For example, pasting a person into another background may create
               different noise patterns between the person and the surrounding
-              scene. There's a good chance that the person in the image was
-              added on top of the background as there is some unusual noise
-              happening around the edges. Additionally, you can see that there
-              are areas that should be more uniform, such as the face area, that
-              have been flagged. Normally, areas that have the same texture, do
-              not have small, fine details, etc. would not have this many
-              outliers. This could potentially indicate that some smoothing or
-              retouching was done to the man's face.
+              scene. There's a chance that the person in the image was added on
+              top of the background as there is some unusual noise happening
+              around the edges. Additionally, you can see that there are areas
+              that should be more uniform, such as the face area, that have been
+              flagged. Normally, areas that have the same texture, do not have
+              small, fine details, etc. would not have this many outliers. This
+              could potentially indicate that some smoothing or retouching was
+              done to the man's face.
+            </p>
+            <br />
+            <h3>When is this check less reliable?</h3>
+            <br />
+            <p>
+              Smoothing filters, sharpening, resizing, and noise reduction also
+              change an image's noise pattern, so a real photo that has been
+              processed this way can have flagged areas too.
+            </p>
+            <p>
+              Noise analysis also cannot tell the difference between a manual
+              edit and an AI-generated image. An area with a different texture
+              from its surroundings is worth a second look, not proof of either.
             </p>
           </div>
         )}
@@ -583,6 +675,91 @@ export const Learn: React.FC = () => {
               been pasted into the background and the edges around the person
               could have been smoothed out in order to blend the person into the
               background.
+            </p>
+            <br />
+            <h3>When is this check less reliable?</h3>
+            <br />
+            <p>
+              Plain areas such as sky or walls always have low edge density, so
+              low values there are expected. Sharpening, smoothing filters, and
+              resizing also change how sharp edges look across the whole image.
+            </p>
+            <p>
+              Like the other checks, edge density cannot tell the difference
+              between a manual edit and an AI-generated image.
+            </p>
+          </div>
+        )}
+
+        {activeSignal === "provenance" && (
+          <div className="forensics-section">
+            <h3>What are content credentials (C2PA)?</h3>
+            <br />
+            <p>
+              C2PA is an open standard for "content credentials": a signed
+              record that a camera, editing app, or AI image generator can
+              attach to a file to describe who made it and how it was changed.
+              Some AI tools add these credentials, or "signatures", to the
+              images they create, so if the C2PA is detected, it is one of the
+              clearest clues that an image has been edited or generated by AI.
+            </p>
+            <br />
+            <h3>What does it mean that no credentials were found?</h3>
+            <br />
+            <p>
+              No content credentials were found in this sample, but, note that
+              it does not prove anything. Even if an image was generated
+              completely by AI, the credentials could be stripped when the file
+              is saved again, screenshotted, shared on social media, or further
+              edited by another application. If there are no content
+              credentials, unfortunately, it does not give much information, but
+              if it does, it is a strong indicator that the image has been
+              edited or generated by AI.
+            </p>
+            <br />
+            <h3>What can the file's information (metadata) tell you?</h3>
+            <br />
+            <p>
+              Image files can carry extra information, called metadata, such as
+              the camera model, the date a photo was taken, or the software used
+              to edit it (often stored as EXIF data).
+            </p>
+            <p>
+              An important point is that missing metadata does not prove
+              anything. Screenshots, messaging apps, social platforms, and
+              editing tools commonly remove this information. Metadata that is
+              present can be edited, and even stripped out when the image is
+              saved or shared.
+            </p>
+            <p>
+              The image's dimensions are also worth a look. Very small or
+              round-number dimensions can mean the file was resized or
+              re-shared, which weakens every pixel-level check on this page
+              (ELA, noise, and edge density).
+            </p>
+            <br />
+            <h3>What does this sample's metadata show?</h3>
+            <br />
+            <p>
+              The metadata names a camera ({asset.metadata.camera_make}{" "}
+              {asset.metadata.camera_model}) and the date the photo was taken (
+              {asset.metadata.date_taken}). It also lists{" "}
+              {asset.metadata.software} as the software, which means the file
+              was saved by an editing program after it left the camera.
+              Photographers often edit their photos for colour and exposure, so
+              this does not show what was changed, but it does tell us the image
+              you did not come straight from the camera.
+            </p>
+            <p>
+              The dimensions ({asset.metadata.file_info?.width} ×{" "}
+              {asset.metadata.file_info?.height}) are large and not a round
+              number, which fits a full-size camera photo rather than a small,
+              re-shared copy.
+            </p>
+            <p>
+              Remember that every one of these fields can be typed in or changed
+              by anyone with the right tool. Metadata is a useful starting point
+              for checking an image's story, not proof of it.
             </p>
           </div>
         )}
