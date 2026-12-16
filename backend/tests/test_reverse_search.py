@@ -1,4 +1,7 @@
 import asyncio
+import io
+
+from PIL import Image
 
 import reverse_search
 
@@ -182,6 +185,7 @@ def test_timeout_returns_generic_unavailable_message(monkeypatch):
 
 def _run_search_with_bytes(monkeypatch, client_cls):
     monkeypatch.setattr(reverse_search, "SCRAPPA_API_KEY", "test-key")
+    monkeypatch.setattr(reverse_search, "_RETRY_BACKOFF_SECONDS", 0)
     monkeypatch.setattr(reverse_search.httpx, "AsyncClient", client_cls)
     return asyncio.run(
         reverse_search.reverse_image_search(
@@ -212,7 +216,9 @@ def test_url_fallback_kicks_in_on_upload_error(monkeypatch):
         post_status=500,
     )
     result = _run_search_with_bytes(monkeypatch, client_cls)
-    assert client_cls.calls == {"get": 1, "post": 1}
+    # 500 is transient: one same-upload retry (post x2), conversion of the
+    # fake bytes fails harmlessly, then the URL fallback (get x1) succeeds.
+    assert client_cls.calls == {"get": 1, "post": 2}
     assert result["status"] == "ok"
     assert result["exact_count"] == 1
 
@@ -237,3 +243,121 @@ def test_url_fallback_keeps_upload_empty_when_url_errors(monkeypatch):
     assert client_cls.calls == {"get": 1, "post": 1}
     assert result["status"] == "empty"
     assert result["related_count"] == 1
+
+
+def _run_serpapi(monkeypatch, payload, url="https://example.com/img.jpg"):
+    monkeypatch.setattr(reverse_search, "SERPAPI_API_KEY", "test-key")
+    client_cls = _fake_client(payload)
+    monkeypatch.setattr(reverse_search.httpx, "AsyncClient", client_cls)
+    result = asyncio.run(reverse_search.search_by_serpapi_url(url))
+    return result, client_cls
+
+
+def test_serpapi_parses_visual_matches(monkeypatch):
+    result, client_cls = _run_serpapi(
+        monkeypatch,
+        {"visual_matches": [_item("https://example.com/a.jpg"), _item("https://example.com/b.jpg")]},
+    )
+    assert client_cls.calls == {"get": 1, "post": 0}
+    assert result["status"] == "ok"
+    assert result["total_count"] == 2
+    assert result["visual_count"] == 2
+    assert result["exact_count"] == 0
+
+
+def test_serpapi_missing_key_returns_generic_error_without_calling(monkeypatch):
+    client_cls = _fake_client({"visual_matches": [_item("https://example.com/a.jpg")]})
+    monkeypatch.setattr(reverse_search, "SERPAPI_API_KEY", "")
+    monkeypatch.setattr(reverse_search.httpx, "AsyncClient", client_cls)
+    result = asyncio.run(reverse_search.search_by_serpapi_url("https://example.com/img.jpg"))
+    assert result["status"] == "error"
+    assert result["error"] == reverse_search.USER_ERROR_UNAVAILABLE
+    assert client_cls.calls == {"get": 0, "post": 0}
+
+
+def test_serpapi_error_payload_is_logged_not_shown_to_user(monkeypatch, capsys):
+    result, _client_cls = _run_serpapi(monkeypatch, {"error": "Invalid API key"})
+    assert result["status"] == "error"
+    assert result["error"] == reverse_search.USER_ERROR_UNAVAILABLE
+    assert "Invalid API key" in capsys.readouterr().out
+
+
+def test_serpapi_non_https_url_is_skipped(monkeypatch):
+    result, client_cls = _run_serpapi(
+        monkeypatch,
+        {"visual_matches": [_item("https://example.com/a.jpg")]},
+        url="http://example.com/img.jpg",
+    )
+    assert result["status"] == "error"
+    assert client_cls.calls == {"get": 0, "post": 0}
+
+
+def test_as_jpeg_for_lens_orients_flattens_and_caps():
+    img = Image.new("RGBA", (40, 20), (255, 0, 0, 128))
+    exif = Image.Exif()
+    exif[274] = 6  # rotate 90° on display
+    buffer = io.BytesIO()
+    img.save(buffer, format="PNG", exif=exif)
+
+    converted = reverse_search._as_jpeg_for_lens(buffer.getvalue())
+
+    assert converted is not None
+    assert converted[:2] == b"\xff\xd8"
+    with Image.open(io.BytesIO(converted)) as out:
+        assert out.format == "JPEG"
+        assert out.size == (20, 40)  # orientation applied
+        assert out.mode == "RGB"  # alpha flattened
+
+
+def test_as_jpeg_for_lens_invalid_bytes_returns_none():
+    assert reverse_search._as_jpeg_for_lens(b"not an image") is None
+
+
+def test_permanent_upload_error_retries_with_converted_jpeg(monkeypatch):
+    buffer = io.BytesIO()
+    Image.new("RGB", (64, 48), (10, 20, 30)).save(buffer, format="PNG")
+    posts = []
+
+    class _SeqClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def post(self, *args, **kwargs):
+            posts.append(kwargs["files"]["image"])
+            if len(posts) == 1:
+                return _FakeResponse({"error": "unsupported media type"}, 415)
+            return _FakeResponse(
+                {
+                    "exact_matches": [],
+                    "visual_matches": [_item("https://example.com/v.jpg")],
+                    "related_content": [],
+                }
+            )
+
+        async def get(self, *args, **kwargs):
+            raise AssertionError("URL fallback should not be reached")
+
+    monkeypatch.setattr(reverse_search, "SCRAPPA_API_KEY", "test-key")
+    monkeypatch.setattr(reverse_search, "_RETRY_BACKOFF_SECONDS", 0)
+    monkeypatch.setattr(reverse_search.httpx, "AsyncClient", _SeqClient)
+
+    result = asyncio.run(
+        reverse_search.reverse_image_search(
+            "",
+            image_bytes=buffer.getvalue(),
+            content_type="image/png",
+            filename="x.png",
+        )
+    )
+
+    assert result["status"] == "ok"
+    assert len(posts) == 2
+    assert posts[1][0] == "image.jpg"
+    assert posts[1][2] == "image/jpeg"
+    assert posts[1][1][:2] == b"\xff\xd8"

@@ -49,12 +49,14 @@ DETECTION_PROVIDER = os.getenv("DETECTION_PROVIDER", "openrouter")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 SCRAPPA_API_KEY = os.getenv("SCRAPPA_API_KEY", "")
 SCRAPPA_LENS_URL = os.getenv("SCRAPPA_LENS_URL", "https://scrappa.co/api/google/lens")
+SERPAPI_API_KEY = os.getenv("SERPAPI_API_KEY", "")  # fallback Lens provider; empty disables it
 # Optional fallback origin if temporary HTTPS upload hosting fails
 PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or "").rstrip("/")
 OPENROUTER_MODELS = [
-    "meta/muse-ember-1.1:free",
-    "deepseek/deepseek-v4.1-flash-1214",
-    "openai/gpt-6-luna",
+    # "meta/muse-ember-1.1:free",
+    # "deepseek/deepseek-v4.1-flash-1214",
+    # "openai/gpt-6-luna",
+    "google/gemini-4-neon",
 ]
 
 # Detection mode: "main" runs the regular multi-model process above;

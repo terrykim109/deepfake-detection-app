@@ -29,7 +29,7 @@ from detection import DetectionError, get_detector
 from forensics import run_forensics, summarize_forensics
 from helpers import generate_id, log_event, now_iso
 from lens_hosting import publish_for_scrappa
-from reverse_search import better_search_result, reverse_image_search
+from reverse_search import better_search_result, reverse_image_search, search_by_serpapi_url
 from temp_images import (
     delete_temp_image,
     get_temp_meta,
@@ -310,7 +310,13 @@ async def run_analysis(
                 filename=filename,
             )
             url_result = await reverse_image_search(lens_url)
-            return better_search_result(upload_result, url_result)
+            best = better_search_result(upload_result, url_result)
+            if best.get("status") == "error":
+                # Last resort: second provider (SerpApi) on the same hosted
+                # URL. Skipped automatically when SERPAPI_API_KEY is unset.
+                serp_result = await search_by_serpapi_url(lens_url)
+                best = better_search_result(best, serp_result)
+            return best
         except Exception as exc:
             from reverse_search import ONLINE_SEARCH_DISCLAIMER, USER_ERROR_UNAVAILABLE
 
