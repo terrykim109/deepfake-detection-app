@@ -22,6 +22,7 @@
   display: flex;
   flex-wrap: nowrap;
   gap: var(--space-2);
+  margin-top: var(--space-3);
   margin-bottom: var(--space-4);
 }
 
@@ -330,16 +331,59 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+  max-width: none;
   user-select: none;
+}
+
+.forensics-magnifier__viewport--panning {
+  cursor: grabbing;
+}
+
+/* Same look as the Results page zoom bar (.image-zoom__controls). */
+.forensics-magnifier__controls {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--borders);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.forensics-magnifier__zoom-level {
+  min-width: 3.5rem;
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--secondary-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .forensics-magnifier__lens {
   position: absolute;
+  overflow: hidden;
   border-radius: 50%;
   border: 2px solid var(--secondary);
-  background: rgba(47, 111, 237, 0.12);
+  background: var(--placeholder);
   box-shadow: var(--shadow-sm);
   pointer-events: none;
+  z-index: 1;
+}
+
+.forensics-magnifier__lens-img {
+  position: absolute;
+  max-width: none;
+  user-select: none;
+}
+
+/* The block a click would select. */
+.forensics-magnifier__lens-target {
+  position: absolute;
+  border: 2px solid #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 60%),
+    inset 0 0 0 1px rgb(0 0 0 / 60%);
 }
 
 .forensics-magnifier__outlier {
