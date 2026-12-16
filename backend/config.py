@@ -22,9 +22,9 @@ ALLOWED_IMAGE_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 # Analysis quotas
 MAX_ACTIVE_ANALYSES_PER_USER = 1
-MAX_ANALYSES_PER_24H = 20
+MAX_ANALYSES_PER_24H = 200 # just for testing
 
-FORMAT_HELP = "Please choose a JPG, JPEG, PNG, or WEBP image under 10 MB."
+FORMAT_HELP = "Please choose a JPG, JPEG, PNG, or WE    BP image under 10 MB."
 
 # Temporary image handling — never retain longer than this
 MAX_TEMP_IMAGE_SECONDS = 60
@@ -53,10 +53,17 @@ SCRAPPA_LENS_URL = os.getenv("SCRAPPA_LENS_URL", "https://scrappa.co/api/google/
 PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or "").rstrip("/")
 OPENROUTER_MODELS = [
     "meta/muse-ember-1.1:free",
-    # "google/gemma-4-31b-it:free",
-    # "google/gemma-4-26b-a4b-it:free",
-    # "perplexity/pplx-decider-v1.3:free",
-    # "nvidia/nemotron-3.5-embed-1b:free",
-    # "nvidia/nemotron-3.5-super-vl:free",
-    # "openrouter/free"
+    "deepseek/deepseek-v4.1-flash-1214",
+    "openai/gpt-6-luna",
 ]
+
+# Detection mode: "main" runs the regular multi-model process above;
+# "demo" calls only the single strongest model below (for demo day).
+# gemini-4-neon apparently stronger than opus right now
+DETECTION_MODE = "main"
+OPENROUTER_DEMO_MODEL = "google/gemini-4-neon"
+
+# Expensive strongest model, called once (blind) only when the cheap pool
+# disagrees or every cheap call fails. Same model as demo mode;
+# set to "" here to disable this tier.
+OPENROUTER_EXPERT_MODEL = "google/gemini-4-neon"
