@@ -148,7 +148,11 @@ def test_streams_three_summary_levels(monkeypatch, level):
         "event: context", "event: delta", "event: complete",
     ]
     complete = json.loads(frames[-1].split("data: ", 1)[1])
-    assert complete == {"summary": "A cautious summary.", "level": level, "truncated": False}
+    if level == "beginner":
+        assert complete["summary"] == ""
+        assert complete["truncated"] is False
+    else:
+        assert complete == {"summary": "A cautious summary.", "level": level, "truncated": False}
 
 
 @pytest.mark.parametrize("provider,simulated", [
@@ -161,7 +165,7 @@ def test_provider_matches_detector_factory(monkeypatch, provider, simulated):
     monkeypatch.setattr(level_summary, "_check_summary_limit", lambda uid: "reservation-1")
     monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
 
-    response = app_client().post("/api/summary/stream", json=request_body())
+    response = app_client().post("/api/summary/stream", json=request_body("intermediate"))
 
     assert response.status_code == 200
     assert f'"simulated_detector": {str(simulated).lower()}' in response.text
@@ -183,7 +187,7 @@ def test_failed_detector_omits_placeholder_verdict_and_score(monkeypatch):
     monkeypatch.setattr(level_summary, "DETECTION_PROVIDER", "openrouter")
     monkeypatch.setattr(level_summary, "_check_summary_limit", lambda uid: "reservation-1")
     monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
-    body = request_body()
+    body = request_body("intermediate")
     body["detector"].update({"status": "failed", "confidence": 0, "error": "Detection unavailable"})
 
     response = app_client().post("/api/summary/stream", json=body)
@@ -221,35 +225,25 @@ def test_forensics_evidence_is_shaped_for_explanation_level(monkeypatch, level):
     response = app_client().post("/api/summary/stream", json=request_body_with_forensics(level))
 
     assert response.status_code == 200
+    if level == "beginner":
+        complete = json.loads(response.text.strip().split("data: ")[-1])
+        assert "141" not in complete["summary"]
+        assert "JPEG" in complete["summary"]
+        assert "no record" not in complete["summary"].lower()
+        return
     evidence = json.loads(FakeClient.last_payload["messages"][1]["content"].split("\n", 1)[1])
     forensics = evidence["forensics"]
-    if level == "beginner":
-        assert set(forensics) == {
-            "file_information", "compression_check", "pixel_noise_check",
-            "detail_check", "origin_information_check",
-        }
-        serialized = json.dumps(forensics).lower()
-        for technical_detail in (
-            "ela", "c2pa", "variance", "standard deviation", "block",
-            "marking_rule", "manifest", "camera_make", "software", "claim_generator",
-        ):
-            assert technical_detail not in serialized
-        assert forensics["pixel_noise_check"] == {"available": True}
-        assert forensics["detail_check"] == {"available": True}
-        assert forensics["file_information"] == {"available": True}
-        assert forensics["origin_information_check"] == {"status": "none"}
-    else:
-        assert forensics["marking_rule"] == level_summary.MARKING_RULE
-        assert forensics["ela"] == {
-            "available": True, "marked_blocks": 2, "total_blocks": 4056,
-            "applies_to_this_file_type": True,
-        }
-        assert forensics["noise"] == {"available": True, "marked_blocks": 141, "total_blocks": 4056}
-        assert forensics["edges"] == {"available": True, "marked_blocks": 233, "total_blocks": 4056}
-        assert forensics["c2pa"] == {"status": "none"}
-        serialized = json.dumps(forensics).lower()
-        for stale in ("standard deviation", "variance", "mean_error", "max_error", "baseline"):
-            assert stale not in serialized
+    assert forensics["marking_rule"] == level_summary.MARKING_RULE
+    assert forensics["ela"] == {
+        "available": True, "marked_blocks": 2, "total_blocks": 4056,
+        "applies_to_this_file_type": True,
+    }
+    assert forensics["noise"] == {"available": True, "marked_blocks": 141, "total_blocks": 4056}
+    assert forensics["edges"] == {"available": True, "marked_blocks": 233, "total_blocks": 4056}
+    assert forensics["c2pa"] == {"status": "none"}
+    serialized = json.dumps(forensics).lower()
+    for stale in ("standard deviation", "variance", "mean_error", "max_error", "baseline"):
+        assert stale not in serialized
 
 
 def test_compression_like_cues_require_caveat():
@@ -490,7 +484,7 @@ def test_validation_error_after_safe_repair_refunds_quota(monkeypatch):
 
     monkeypatch.setattr(level_summary, "_collect_summary", invalid_summary)
 
-    response = app_client().post("/api/summary/stream", json=request_body())
+    response = app_client().post("/api/summary/stream", json=request_body("intermediate"))
 
     assert "required safety and clarity rules" in response.text
     assert "event: complete" not in response.text
@@ -504,7 +498,7 @@ def test_reasoning_effort_is_model_specific(monkeypatch, model, has_effort):
     monkeypatch.setattr(level_summary, "_check_summary_limit", lambda uid: "reservation-1")
     monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
 
-    assert app_client().post("/api/summary/stream", json=request_body()).status_code == 200
+    assert app_client().post("/api/summary/stream", json=request_body("intermediate")).status_code == 200
     assert ("reasoning_effort" in FakeClient.last_payload) is has_effort
 
 
@@ -514,7 +508,7 @@ def test_null_delta_is_ignored(monkeypatch):
     monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
     monkeypatch.setattr(FakeResponse, "null_delta", True)
 
-    response = app_client().post("/api/summary/stream", json=request_body())
+    response = app_client().post("/api/summary/stream", json=request_body("intermediate"))
 
     assert "event: complete" in response.text
     assert "event: error" not in response.text
@@ -527,7 +521,7 @@ def test_token_limit_keeps_partial_summary(monkeypatch):
     monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
     monkeypatch.setattr(FakeResponse, "finish_reason", "length")
 
-    response = app_client().post("/api/summary/stream", json=request_body())
+    response = app_client().post("/api/summary/stream", json=request_body("intermediate"))
     complete = json.loads(response.text.split("event: complete\ndata: ", 1)[1].split("\n\n", 1)[0])
     assert complete["summary"] == "A cautious summary."
     assert complete["truncated"] is True
@@ -639,7 +633,7 @@ def test_provider_bad_request_is_logged_but_not_shown(monkeypatch, caplog):
     monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
     monkeypatch.setattr(FakeResponse, "status_code", 400)
 
-    response = app_client().post("/api/summary/stream", json=request_body())
+    response = app_client().post("/api/summary/stream", json=request_body("intermediate"))
 
     assert "Summary service is unavailable" in response.text
     assert "invalid request" not in response.text
@@ -654,7 +648,7 @@ def test_provider_error_inside_stream_is_not_completed(monkeypatch):
     monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
     monkeypatch.setattr(FakeResponse, "in_stream_error", True)
 
-    response = app_client().post("/api/summary/stream", json=request_body())
+    response = app_client().post("/api/summary/stream", json=request_body("intermediate"))
 
     # Buffered validation prevents partial, unvalidated text from reaching the UI.
     assert "event: delta" not in response.text
@@ -673,7 +667,7 @@ def test_completed_summary_keeps_reservation(monkeypatch, finish_reason):
     monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
     monkeypatch.setattr(FakeResponse, "finish_reason", finish_reason)
 
-    response = app_client().post("/api/summary/stream", json=request_body())
+    response = app_client().post("/api/summary/stream", json=request_body("intermediate"))
 
     assert "event: complete" in response.text
     assert refunded == []
@@ -690,7 +684,7 @@ def test_failed_stream_refunds_after_partial_or_empty_output(monkeypatch, stream
     monkeypatch.setattr(FakeResponse, "in_stream_error", stream_error)
     monkeypatch.setattr(FakeResponse, "empty_text", empty_text)
 
-    response = app_client().post("/api/summary/stream", json=request_body())
+    response = app_client().post("/api/summary/stream", json=request_body("intermediate"))
 
     assert "event: error" in response.text
     assert "event: complete" not in response.text
@@ -721,7 +715,7 @@ def test_failed_refund_does_not_replace_stream_error(monkeypatch):
     monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
     monkeypatch.setattr(FakeResponse, "in_stream_error", True)
 
-    response = app_client().post("/api/summary/stream", json=request_body())
+    response = app_client().post("/api/summary/stream", json=request_body("intermediate"))
 
     assert "event: error" in response.text
     assert "event: complete" not in response.text
@@ -737,7 +731,7 @@ def test_disconnect_does_not_refund(monkeypatch):
 
     async def scenario():
         response = await level_summary.stream_summary(
-            level_summary.SummaryRequest.model_validate(request_body()), {"uid": "test-user"},
+            level_summary.SummaryRequest.model_validate(request_body("intermediate")), {"uid": "test-user"},
         )
         stream = response.body_iterator
         assert "event: context" in await anext(stream)
@@ -758,7 +752,7 @@ def test_upstream_error_then_disconnect_refunds(monkeypatch):
 
     async def scenario():
         response = await level_summary.stream_summary(
-            level_summary.SummaryRequest.model_validate(request_body()), {"uid": "test-user"},
+            level_summary.SummaryRequest.model_validate(request_body("intermediate")), {"uid": "test-user"},
         )
         stream = response.body_iterator
         while "event: error" not in await anext(stream):
@@ -788,7 +782,7 @@ def test_cancellation_during_refund_does_not_stop_refund(monkeypatch):
 
     async def scenario():
         response = await level_summary.stream_summary(
-            level_summary.SummaryRequest.model_validate(request_body()), {"uid": "test-user"},
+            level_summary.SummaryRequest.model_validate(request_body("intermediate")), {"uid": "test-user"},
         )
         stream = response.body_iterator
         while "event: error" not in await anext(stream):
@@ -849,7 +843,7 @@ def test_golden_summaries_pass_the_real_validator():
     ) == []
 
 
-def _run_with_collected(monkeypatch, texts, level="beginner"):
+def _run_with_collected(monkeypatch, texts, level="technical"):
     monkeypatch.setenv("GROQ_API_KEY", "test-only")
     monkeypatch.setattr(level_summary, "DETECTION_PROVIDER", "openrouter")
     monkeypatch.setattr(level_summary, "_check_summary_limit", lambda uid: "reservation-1")
@@ -866,7 +860,7 @@ def _run_with_collected(monkeypatch, texts, level="beginner"):
 
 
 def test_wording_only_issue_is_delivered_after_one_rewrite(monkeypatch):
-    wording_issue = GOLDEN_BEGINNER.replace("Possible manipulation detected", "a fake")
+    wording_issue = GOLDEN_TECHNICAL.replace("Possible manipulation detected", "a fake")
     response = _run_with_collected(monkeypatch, [(wording_issue, "stop", None)])
     assert "event: complete" in response.text
     assert "event: error" not in response.text
@@ -886,7 +880,7 @@ def test_rate_limit_waits_and_retries_once(monkeypatch):
 
     monkeypatch.setattr(level_summary.asyncio, "sleep", fake_sleep)
     response = _run_with_collected(
-        monkeypatch, [(None, 3.0, "limit"), (GOLDEN_BEGINNER, "stop", None)],
+        monkeypatch, [(None, 3.0, "limit"), (GOLDEN_TECHNICAL, "stop", None)],
     )
     assert "event: complete" in response.text
     assert any(3.0 <= value <= 4.0 for value in sleeps)
@@ -964,7 +958,7 @@ def test_keepalive_comments_are_sent_during_a_slow_generation(monkeypatch):
     monkeypatch.setattr(level_summary, "_refund_summary_limit", lambda uid, reservation: None)
     monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
     monkeypatch.setattr(level_summary, "_collect_summary", slow)
-    response = app_client().post("/api/summary/stream", json=request_body())
+    response = app_client().post("/api/summary/stream", json=request_body("intermediate"))
     assert ": keepalive" in response.text
     assert "event: complete" in response.text
 
@@ -1284,7 +1278,7 @@ def test_polish_with_facts_is_idempotent_and_keeps_headings():
 
 def test_endpoint_corrects_a_wrong_score_and_logs_it(monkeypatch, caplog):
     caplog.set_level("INFO", logger=level_summary.logger.name)
-    response = _run_with_collected(monkeypatch, [(GOLDEN_BEGINNER, "stop", None)])  # model says 62, page says 45
+    response = _run_with_collected(monkeypatch, [(GOLDEN_TECHNICAL.replace("45 out of 100", "62 out of 100"), "stop", None)])
     complete = [line for line in response.text.splitlines() if line.startswith("data:") and '"summary"' in line]
     summary = json.loads(complete[-1][5:])["summary"]
     assert "45 out of 100" in summary and "62" not in summary
@@ -1599,3 +1593,18 @@ def test_ai_generated_compression_note_passes_the_validator(sentence):
         "Recompression and resizing can change the results.\n\nFINAL SUMMARY:\nWhether the image was AI-generated remains unverified."
     )
     assert REAL_SUMMARY_VALIDATOR(text, level, detector_available=True) == []
+
+
+@pytest.mark.parametrize("file_type, applicable, expected", [
+    ("PNG", True, False),
+    ("JPEG", False, False),
+    ("JPEG", True, True),
+])
+def test_beginner_only_reports_applicable_compression(file_type, applicable, expected):
+    evidence = request_body_with_forensics("beginner")
+    evidence["forensics"]["metadata"]["format"] = file_type
+    evidence["forensics"]["ela"]["applicable"] = applicable
+    body = level_summary.SummaryRequest.model_validate(evidence)
+    summary = level_summary._beginner_summary(body, detector_available=True)
+    assert f"The file is a {file_type}." in summary
+    assert ("JPEG compression" in summary) is expected

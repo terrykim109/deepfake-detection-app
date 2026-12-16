@@ -1,3 +1,4 @@
+import { exportSummaryPdf } from './exportSummaryPdf'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { forensicsApi, type ForensicsResult } from '../api/client'
@@ -66,13 +67,19 @@ const glossaryPattern = GLOSSARY
   .join('|')
 const glossaryMatcher = new RegExp(`(${glossaryPattern})`, 'gi')
 
-const SUMMARY_HEADINGS = /(?:^|\s+)(FINDINGS|CONFIDENCE SCORE|REASONS FOR RESULT|FORENSICS OVERVIEW|BOTTOM LINE|AI DETECTION|SUPPORTING OR CONFLICTING EVIDENCE|FORENSICS FINDINGS|OVERALL INTERPRETATION|DETAILED FORENSIC INTERPRETATION|CROSS-METHOD ANALYSIS|TECHNICAL LIMITATIONS|FINAL SUMMARY):[ \t]*/g
+const SUMMARY_HEADINGS = /(?:^|\s+)(OVERALL RESULT|VISUAL CLUES|FILE FINDINGS|WHY THIS SCORE|WHAT TO CHECK NEXT|FINDINGS|CONFIDENCE SCORE|REASONS FOR RESULT|FORENSICS OVERVIEW|BOTTOM LINE|AI DETECTION|SUPPORTING OR CONFLICTING EVIDENCE|FORENSICS FINDINGS|OVERALL INTERPRETATION|DETAILED FORENSIC INTERPRETATION|CROSS-METHOD ANALYSIS|TECHNICAL LIMITATIONS|FINAL SUMMARY):[ \t]*/g
 
-function summarySections(summary: string) {
+function summarySections(summary: string, level: SummaryLevel) {
   const [intro, ...parts] = summary.split(SUMMARY_HEADINGS)
   const sections = intro.trim() ? [{ heading: '', body: intro.trim() }] : []
   for (let index = 0; index < parts.length; index += 2) {
-    sections.push({ heading: parts[index], body: parts[index + 1].trim() })
+    let heading = parts[index]
+    if (level === 'beginner' && heading === 'OVERALL RESULT') heading = 'IMAGE CHECK RESULT'
+    if (level === 'technical' && heading === 'FINAL SUMMARY') heading = 'FINAL ASSESSMENT'
+    sections.push({ heading, body: parts[index + 1].trim() })
+  }
+  if (level === 'intermediate' && sections.some(({ heading, body }) => heading === 'OVERALL INTERPRETATION' && body)) {
+    return sections.filter(({ heading }) => heading !== 'SUPPORTING OR CONFLICTING EVIDENCE')
   }
   return sections
 }
@@ -154,7 +161,7 @@ function SummaryWithGlossary({ summary, level }: { summary: string; level: Summa
 
   return (
     <div ref={rootRef}>
-      {summarySections(summary).map(({ heading, body }, index) => (
+      {summarySections(summary, level).map(({ heading, body }, index) => (
         <div className="level-summary__section" key={index}>
           {heading && <h3>{heading}</h3>}
           {body && <p>{renderGlossaryText(body, index)}</p>}
@@ -216,7 +223,7 @@ export function LevelSummary({ result, previewUrl }: Props) {
   const copySummary = async () => {
     if (!summary) return
     try {
-      await navigator.clipboard.writeText(summarySections(summary)
+      await navigator.clipboard.writeText(summarySections(summary, level)
         .map(({ heading, body }) => heading ? `${heading}:\n${body}` : body)
         .join('\n\n'))
       setCopyStatus('copied')
@@ -332,9 +339,18 @@ export function LevelSummary({ result, previewUrl }: Props) {
       <div className="level-summary__result-bar">
         <p role="status" className="level-summary__status">{busy ? 'Writing summary…' : error && summary ? 'Previous summary shown' : summary ? 'Summary ready' : ''}</p>
         {summary && !busy && (
-          <button type="button" className="level-summary__copy" onClick={() => void copySummary()}>
-            {copyStatus === 'copied' ? 'Copied' : 'Copy summary'}
-          </button>
+          <>
+            <button type="button" className="level-summary__copy" onClick={() => void copySummary()}>
+              {copyStatus === 'copied' ? 'Copied' : 'Copy summary'}
+            </button>
+            <button
+              type="button"
+              className="level-summary__copy"
+              onClick={() => exportSummaryPdf(summarySections(summary, level), result.fileName || 'Image', level)}
+            >
+              Download PDF
+            </button>
+          </>
         )}
       </div>
       {copyStatus === 'error' && (

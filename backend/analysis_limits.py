@@ -7,6 +7,7 @@ from config import MAX_ACTIVE_ANALYSES_PER_USER, MAX_ANALYSES_PER_24H
 from helpers import now_iso
 
 usage_ref = db.collection("analysis_usage")
+_ACTIVE_ANALYSIS_TIMEOUT = timedelta(minutes=10)
 
 
 def _parse_iso(value: str | None) -> datetime | None:
@@ -36,9 +37,11 @@ def get_usage(user_id: str) -> dict:
     data = snap.to_dict() if snap.exists else {}
     now = datetime.now(timezone.utc)
     stamps = _prune(list(data.get("request_timestamps") or []), now=now)
+    updated_at = _parse_iso(data.get("updated_at"))
+    active = bool(data.get("active")) and updated_at is not None and now - updated_at < _ACTIVE_ANALYSIS_TIMEOUT
     return {
         "user_id": user_id,
-        "active": bool(data.get("active")),
+        "active": active,
         "request_timestamps": stamps,
         "count_24h": len(stamps),
         "max_24h": MAX_ANALYSES_PER_24H,
