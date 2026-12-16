@@ -62,7 +62,7 @@ OPENROUTER_MODELS = [
 # Detection mode: "main" runs the regular multi-model process above;
 # "demo" calls only the single strongest model below (for demo day).
 # gemini-4-neon apparently stronger than opus right now
-DETECTION_MODE = "main"
+DETECTION_MODE = "demo"
 OPENROUTER_DEMO_MODEL = "google/gemini-4-neon"
 
 # Expensive strongest model, called once (blind) only when the cheap pool
