@@ -231,7 +231,7 @@ def test_forensics_evidence_is_shaped_for_explanation_level(monkeypatch, level):
         serialized = json.dumps(forensics).lower()
         for technical_detail in (
             "ela", "c2pa", "variance", "standard deviation", "block",
-            "marking_rule", "manifest", "camera_make", "software", "claim_generator",
+            "marking_rule", "how_blocks", "block_size", "manifest", "camera_make", "software", "claim_generator",
         ):
             assert technical_detail not in serialized
         assert forensics["pixel_noise_check"] == {"available": True}
@@ -239,7 +239,14 @@ def test_forensics_evidence_is_shaped_for_explanation_level(monkeypatch, level):
         assert forensics["file_information"] == {"available": True}
         assert forensics["origin_information_check"] == {"status": "none"}
     else:
-        assert forensics["marking_rule"] == level_summary.MARKING_RULE
+        assert forensics["how_blocks_are_marked"] == level_summary.MARKING_RULE
+        assert "16" not in level_summary.MARKING_RULE
+        if level == "technical":
+            assert forensics["block_size_note"] == level_summary.BLOCK_SIZE_NOTE
+            assert "16 by 16" in forensics["block_size_note"]
+            assert "not a standard" in forensics["block_size_note"]
+        else:
+            assert "block_size_note" not in forensics
         assert forensics["ela"] == {
             "available": True, "marked_blocks": 2, "total_blocks": 4056,
             "applies_to_this_file_type": True,

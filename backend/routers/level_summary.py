@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from auth_dependency import get_current_user
 from config import DETECTION_PROVIDER
 from firebase_config import db
+from forensics.ela import BLOCK_SIZE
 
 router = APIRouter(tags=["level-summary"])
 logger = logging.getLogger(__name__)
@@ -87,8 +88,8 @@ def _retry_after_seconds(headers, body: str) -> float | None:
 
 LEVEL_STYLES = {
     "beginner": "Write for a reader with no image-forensics background, using short sentences and familiar everyday words. Structure the answer as exactly these five headings in this order, each on its own line in capital letters followed by a colon: FINDINGS, CONFIDENCE SCORE, REASONS FOR RESULT, FORENSICS OVERVIEW, BOTTOM LINE. Put only one or two short sentences under each heading. Use these plain names consistently: automated check and file checks. Do not use abbreviations, names of internal forensic methods, statistical terminology, implementation details, formal scientific wording, or technical explanations of why a file check is limited. Never describe a statistical rule. Do not copy intensity words from detector text. Convert them into a neutral sentence beginning with 'The automated check noticed'. Do not mention a simulated detector; the page already explains it. Under FINDINGS, state only the displayed automated-check label. Under CONFIDENCE SCORE, give the detector score as N out of 100 when available and explain that the score is not proof. Under REASONS FOR RESULT, write one short sentence saying the automated check pointed out places to look at closely, without describing them because the page lists them separately; if none were reported, say that no specific visual reason was available. Under FORENSICS OVERVIEW, write one short sentence saying that the file checks cannot verify the automated result. Do not mention the file type, any measurement, number, method name, or reason a check is limited. Mention origin information only if its status is valid or invalid: if valid, say plainly that the file carries a record of where it came from, and if that record says the image was generated or combined with AI, say so; if invalid, say the file's record of where it came from appears to have been changed or damaged. Under BOTTOM LINE, write one simple sentence: say that the automated result may be useful for deciding what to verify, but it does not prove whether the image was edited or AI-generated.",
-    "intermediate": "For someone familiar with image forensics, structure the answer as exactly these four headings in this order, each on its own line in capital letters followed by a colon, with one short paragraph underneath: AI DETECTION, SUPPORTING OR CONFLICTING EVIDENCE, FORENSICS FINDINGS, OVERALL INTERPRETATION. Quote relevant numeric values exactly, explain technical terms briefly, and focus on what each result means in practice rather than implementation details or formulas. Under AI DETECTION, state the detector's label and its exact confidence score when a real detector result is available; if the detector is simulated or failed, say at most that no automated classification was used. Under SUPPORTING OR CONFLICTING EVIDENCE, describe only forensic results that explicitly support or conflict with the detector result; if none do, explain naturally that the checks cannot confirm or refute it. Under FORENSICS FINDINGS, explain each useful check's measured value and practical limitation, omitting any check with nothing useful to report instead of padding it; if the compression check does not apply to this file type, say so instead of interpreting its count; explain in plain words what a marked block is using the supplied marking rule, and that unedited photos also have marked blocks. You may end with one sentence suggesting the reader compare the maps on the page for an area that looks different from its surroundings, especially one with a sharp outline, without claiming such an area exists. Under OVERALL INTERPRETATION, if the forensic checks are inconclusive say that they neither support nor contradict the detector result; say the analyses agree or disagree only when two actual findings do, and never resolve a disagreement by inventing facts. Do not imply inconclusive checks favor either manipulation or authenticity. State each finding once and do not recap.",
-    "technical": "For an analyst, structure the answer as exactly these four headings in this order, each on its own line in capital letters followed by a colon, with one or more sentences underneath: DETAILED FORENSIC INTERPRETATION, CROSS-METHOD ANALYSIS, TECHNICAL LIMITATIONS, FINAL SUMMARY. Give exact available values for each available check. Under DETAILED FORENSIC INTERPRETATION, state the detector's classification label and exact confidence score when a real detector result is available, saying at most that no detector result was used if it is simulated or failed, then give at least one sentence on the method and limitation of each available forensic check: for ELA, that it compares the image with a JPEG re-save; for noise, that it measures Laplacian variance in image blocks; for edges, that it measures edge strength in image blocks; for these three, that blocks are marked using the supplied marking rule; for the origin-information check, the content-credential status; for file information, only the fields actually present. Report only camera, software, or capture fields explicitly included in the input; do not discuss unlisted fields. Under CROSS-METHOD ANALYSIS, state whether the available findings agree or conflict and, if they conflict, describe what could explain the disagreement without resolving it by inventing facts; if only one method produced a usable result, say there is nothing to cross-check instead of inventing a comparison. Under TECHNICAL LIMITATIONS, name only the specific limitations that apply to the checks actually run, such as marked blocks also appearing along natural edges and textures in unedited photos, sensitivity to compression or resizing, or metadata loss; never invent a limitation for a check that was not run. Under FINAL SUMMARY, state only the conclusions the available evidence technically supports and say plainly what remains unverified. State each finding once and do not recap.",
+    "intermediate": "For someone familiar with image forensics, structure the answer as exactly these four headings in this order, each on its own line in capital letters followed by a colon, with one short paragraph underneath: AI DETECTION, SUPPORTING OR CONFLICTING EVIDENCE, FORENSICS FINDINGS, OVERALL INTERPRETATION. Quote relevant numeric values exactly, explain technical terms briefly, and focus on what each result means in practice rather than implementation details or formulas. Under AI DETECTION, state the detector's label and its exact confidence score when a real detector result is available; if the detector is simulated or failed, say at most that no automated classification was used. Under SUPPORTING OR CONFLICTING EVIDENCE, describe only forensic results that explicitly support or conflict with the detector result; if none do, explain naturally that the checks cannot confirm or refute it. Under FORENSICS FINDINGS, explain each useful check's measured value and practical limitation, omitting any check with nothing useful to report instead of padding it; if the compression check does not apply to this file type, say so instead of interpreting its count; explain in plain words what a marked block is using the supplied description of how blocks are marked, and that unedited photos also have marked blocks; do not give the block size in pixels. You may end with one sentence suggesting the reader compare the maps on the page for an area that looks different from its surroundings, especially one with a sharp outline, without claiming such an area exists. Under OVERALL INTERPRETATION, if the forensic checks are inconclusive say that they neither support nor contradict the detector result; say the analyses agree or disagree only when two actual findings do, and never resolve a disagreement by inventing facts. Do not imply inconclusive checks favor either manipulation or authenticity. State each finding once and do not recap.",
+    "technical": "For an analyst, structure the answer as exactly these four headings in this order, each on its own line in capital letters followed by a colon, with one or more sentences underneath: DETAILED FORENSIC INTERPRETATION, CROSS-METHOD ANALYSIS, TECHNICAL LIMITATIONS, FINAL SUMMARY. Give exact available values for each available check. Under DETAILED FORENSIC INTERPRETATION, state the detector's classification label and exact confidence score when a real detector result is available, saying at most that no detector result was used if it is simulated or failed, then give at least one sentence on the method and limitation of each available forensic check: for ELA, that it compares the image with a JPEG re-save; for noise, that it measures Laplacian variance in image blocks; for edges, that it measures edge strength in image blocks; for these three, how blocks are marked, using the supplied description, and the block size from the supplied block-size note, presented as this app's setting rather than a standard that all forensic tools use; for the origin-information check, the content-credential status; for file information, only the fields actually present. Report only camera, software, or capture fields explicitly included in the input; do not discuss unlisted fields. Under CROSS-METHOD ANALYSIS, state whether the available findings agree or conflict and, if they conflict, describe what could explain the disagreement without resolving it by inventing facts; if only one method produced a usable result, say there is nothing to cross-check instead of inventing a comparison. Under TECHNICAL LIMITATIONS, name only the specific limitations that apply to the checks actually run, such as marked blocks also appearing along natural edges and textures in unedited photos, sensitivity to compression or resizing, or metadata loss; never invent a limitation for a check that was not run. Under FINAL SUMMARY, state only the conclusions the available evidence technically supports and say plainly what remains unverified. State each finding once and do not recap.",
 }
 
 _LEVEL_SECTIONS = {
@@ -156,7 +157,7 @@ commonly finds nothing suspicious in AI-generated images, because the whole pict
 and saved at once, so a quiet compression result says nothing about whether the image was
 AI-generated. Laplacian
 block variance is not a direct PRNU measurement. The compression, noise and edge checks each
-compare every block with the blocks around it using the supplied marking rule, so the image
+compare every block with the blocks around it, as the supplied description of how blocks are marked explains, so the image
 is its own reference. Never say a comparison baseline, reference image or original is missing.
 Never describe a forensic number as high, low, elevated, modest, significant, normal, or
 abnormal. Unedited photos also have marked blocks, so a count alone cannot show an edit.
@@ -168,11 +169,12 @@ most photos have none, so this is not evidence either way. valid: the credential
 report what they say, including any AI-generated or AI-combined content, but they are not
 checked against a list of trusted signers. invalid: credentials exist but appear changed or
 damaged. unverified: something like credentials was found but could not be checked. Never say
-'embedded'. Do not quote or mechanically copy this rule.
+'embedded'. Do not quote or mechanically copy this rule. Never write the phrase 'marking rule'
+or call it 'the rule'; describe what the check does instead.
 The outlier rule flags some blocks in most images. Never say flagged blocks 'stand out'
 or that the image 'contains areas' that differ; state the count and total without
 implying significance. At intermediate and technical levels, explain the count using the
-supplied rule; at beginner level use only the plain-language wording in that level's style.
+supplied description of how blocks are marked; at beginner level use only the plain-language wording in that level's style.
 Never explain the beginner patch count with a circular phrase about 'the way the rule defines'.
 Never call a count small or large. Write thousands with commas while preserving the numeric
 value and decimal precision. Do not turn inconclusive checks into a directional conclusion.
@@ -372,12 +374,22 @@ def _detector_prompt_evidence(detector: DetectorEvidence) -> dict:
 
 
 # How the compression, grain and detail checks mark blocks. Kept here, next to
-# the evidence, so it always matches backend/forensics/local_outliers.py.
+# the evidence, so it always matches backend/forensics/local_outliers.py. It
+# leaves out the block size so intermediate summaries don't quote a pixel
+# number readers can't use; technical summaries get BLOCK_SIZE_NOTE as well.
 MARKING_RULE = (
-    "Each check splits the image into 16 by 16 pixel blocks and marks a block when it "
-    "differs sharply from the blocks around it, judged against how much those "
-    "neighbouring blocks normally vary. Unedited photos also have marked blocks, "
+    "Each check divides the picture into small squares (blocks) and marks a block "
+    "when it looks very different from the blocks around it, judged against how much "
+    "those neighbouring blocks normally vary. Unedited photos also have marked blocks, "
     "usually along natural edges and textures."
+)
+
+# Technical level only. Worded so the model reports the size as this app's
+# choice, not a size every forensic tool uses.
+BLOCK_SIZE_NOTE = (
+    f"This app splits the image into {BLOCK_SIZE} by {BLOCK_SIZE} pixel blocks. "
+    "This block size is a setting chosen for this app, not a standard: other "
+    "forensic tools may use different block sizes."
 )
 
 
@@ -428,8 +440,11 @@ def _forensics_prompt_evidence(
     if forensics.ela.applicable is not None:
         ela["applies_to_this_file_type"] = forensics.ela.applicable
 
+    evidence = {"how_blocks_are_marked": MARKING_RULE}
+    if level == "technical":
+        evidence["block_size_note"] = BLOCK_SIZE_NOTE
     return {
-        "marking_rule": MARKING_RULE,
+        **evidence,
         "metadata": forensics.metadata.model_dump(exclude_none=True),
         "ela": ela,
         "noise": _block_check(forensics.noise),

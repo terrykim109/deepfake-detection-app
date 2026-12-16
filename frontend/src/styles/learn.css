@@ -22,6 +22,7 @@
   display: flex;
   flex-wrap: nowrap;
   gap: var(--space-2);
+  margin-top: var(--space-3);
   margin-bottom: var(--space-4);
 }
 
@@ -41,23 +42,25 @@
   padding-right: var(--space-2);
 }
 
+/* Matches the AI summary glossary popover (summary/levelSummary.css,
+   .level-summary__glossary-popover) so definitions look the same app-wide. */
 .learn-tooltip {
   position: absolute;
-  bottom: calc(100% + var(--space-2));
+  bottom: calc(100% + 0.55rem);
   left: 50%;
   transform: translateX(-50%);
-  width: max-content;
-  max-width: 220px;
-  padding: var(--space-2) var(--space-3);
-  background: var(--text);
-  color: var(--background);
+  width: min(20rem, calc(100vw - 3rem));
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--color-border, #526174);
+  border-radius: 0.6rem;
+  background: var(--surface, #172332);
+  color: var(--text, #f3f6fa);
+  box-shadow: 0 0.6rem 1.5rem rgb(0 0 0 / 28%);
   font-size: var(--fs-sm);
   font-weight: 400;
   line-height: 1.4;
   text-align: left;
   letter-spacing: normal;
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-sm);
   opacity: 0;
   visibility: hidden;
   transition: opacity var(--transition);
@@ -65,8 +68,55 @@
   z-index: 20;
 }
 
+.learn-tooltip strong,
+.learn-tooltip span {
+  display: block;
+}
+
+.learn-tooltip strong {
+  margin-bottom: 0.3rem;
+}
+
+.learn-tooltip::after {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-right: 1px solid var(--color-border, #526174);
+  border-bottom: 1px solid var(--color-border, #526174);
+  background: var(--surface, #172332);
+  content: "";
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+/* Keep the outer tooltips on screen: anchor them to the button's outer edge
+   and move the arrow so it still points at the button. */
+.learn-tooltip-wrap:first-child .learn-tooltip {
+  left: 0;
+  transform: none;
+}
+
+.learn-tooltip-wrap:first-child .learn-tooltip::after {
+  left: 2rem;
+}
+
+.learn-tooltip-wrap:last-child .learn-tooltip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.learn-tooltip-wrap:last-child .learn-tooltip::after {
+  left: auto;
+  right: 2rem;
+  transform: translate(50%, -50%) rotate(45deg);
+}
+
+/* Hover only for mouse users. :focus-visible (not :focus-within) keeps it
+   reachable by keyboard without leaving it stuck open after a mouse click. */
 .learn-tooltip-wrap:hover .learn-tooltip,
-.learn-tooltip-wrap:focus-within .learn-tooltip {
+.learn-tooltip-wrap:has(:focus-visible) .learn-tooltip {
   opacity: 1;
   visibility: visible;
 }
@@ -121,6 +171,24 @@
   margin: 0;
 }
 
+/* Numbered lists: keep the numbers inside the text column (the global reset
+   removes list padding) and leave a gap before the next paragraph. */
+.learn-explain .forensics-section ol {
+  margin: var(--space-2) 0 var(--space-3);
+  padding-left: 1.75rem;
+}
+
+.learn-explain .forensics-section li + li {
+  margin-top: var(--space-1);
+}
+
+/* A short lead-in label above a list, e.g. "What to do:". */
+.learn-explain .forensics-section .learn-explain__label {
+  margin-top: var(--space-3);
+  font-weight: 700;
+  color: var(--secondary);
+}
+
 .learn-explain .forensics-section p + p {
   margin-top: var(--space-3);
 }
@@ -148,8 +216,21 @@
   font-style: italic;
 }
 
-.learn-teach__why-summary {
-  margin-bottom: var(--space-3);
+/* Collapsed "Why the extra rule?" explanation for the ELA minimum difference. */
+.learn-teach__why-rule {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--borders);
+}
+
+.learn-teach__why-rule summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--secondary);
+}
+
+.learn-teach__why-rule p {
+  margin-top: var(--space-2);
 }
 
 .learn-teach p + p {
@@ -168,6 +249,39 @@
   padding: var(--space-3);
   border: 1px solid var(--borders);
   border-radius: var(--radius-sm);
+  transition:
+    border-color var(--transition),
+    background-color var(--transition);
+}
+
+/* Lit up while its name is hovered or focused in the explanation text. */
+.learn-teach__why-stat--highlight {
+  border-color: var(--secondary);
+  background: rgb(47 111 237 / 15%);
+}
+
+/* A number inside the explanation text, lit up while its term is hovered. */
+.learn-teach__stat-value {
+  padding: 0 0.15em;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--transition);
+}
+
+.learn-teach__stat-value--highlight {
+  background: rgb(47 111 237 / 30%);
+  box-shadow: 0 0 0 1px var(--secondary);
+}
+
+.learn-teach__stat-term {
+  border-bottom: 1px dotted currentColor;
+  cursor: help;
+}
+
+.learn-teach__stat-term:hover,
+.learn-teach__stat-term:focus-visible {
+  color: var(--secondary);
+  border-bottom-style: solid;
+  outline: none;
 }
 
 .learn-teach__why-label {
@@ -217,16 +331,59 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+  max-width: none;
   user-select: none;
+}
+
+.forensics-magnifier__viewport--panning {
+  cursor: grabbing;
+}
+
+/* Same look as the Results page zoom bar (.image-zoom__controls). */
+.forensics-magnifier__controls {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--borders);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.forensics-magnifier__zoom-level {
+  min-width: 3.5rem;
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--secondary-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .forensics-magnifier__lens {
   position: absolute;
+  overflow: hidden;
   border-radius: 50%;
   border: 2px solid var(--secondary);
-  background: rgba(47, 111, 237, 0.12);
+  background: var(--placeholder);
   box-shadow: var(--shadow-sm);
   pointer-events: none;
+  z-index: 1;
+}
+
+.forensics-magnifier__lens-img {
+  position: absolute;
+  max-width: none;
+  user-select: none;
+}
+
+/* The block a click would select. */
+.forensics-magnifier__lens-target {
+  position: absolute;
+  border: 2px solid #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 60%),
+    inset 0 0 0 1px rgb(0 0 0 / 60%);
 }
 
 .forensics-magnifier__outlier {
@@ -273,6 +430,14 @@
   padding-top: var(--space-5);
   border-top: 1px solid var(--borders);
   min-height: 7rem;
+}
+
+.learn-file__heading {
+  margin-top: var(--space-4);
+}
+
+.learn-teach__readout-title {
+  margin: 0 0 var(--space-3);
 }
 
 .learn-teach__hint {
