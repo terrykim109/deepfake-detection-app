@@ -7,7 +7,11 @@ export const ELA_DEFINITION =
 
 /** The noise check measures Laplacian variance per block. */
 export const NOISE_DEFINITION =
-  "A measurement of how much fine edge detail varies within an image area.";
+  "A measurement of the amount of subtle grain and pixel irregularities in an image area.";
+
+/** The edge check measures edge strength per block. */
+export const EDGES_DEFINITION =
+  "Looks at how sharp or smooth the boundaries and details are.";
 
 export const C2PA_DEFINITION =
   "A standard for attaching content-origin and editing information to media. Not detecting it does not prove that an image is fake.";

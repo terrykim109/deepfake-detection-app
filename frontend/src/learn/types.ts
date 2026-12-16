@@ -3,7 +3,11 @@ import type {
   ForensicsMetadataResult,
 } from "../api/client";
 import { MAP_COPY } from "../components/forensicsCopy";
-import { ELA_DEFINITION, NOISE_DEFINITION } from "../content/glossary";
+import {
+  EDGES_DEFINITION,
+  ELA_DEFINITION,
+  NOISE_DEFINITION,
+} from "../content/glossary";
 
 export interface LearnAsset {
   image_width: number;
@@ -192,13 +196,11 @@ export const LEARN_SIGNAL_LABELS: Record<LearnSignal, string> = {
 //     "Highlights how sharp or busy an area is. Unnaturally soft or mismatched edges can suggest blending or AI generation.",
 // };
 
-// ELA and noise share their wording with the AI summary's glossary
-// (content/glossary.ts). The summary has no edge-density term, so edges keeps
-// its own definition here.
+// Shared with the AI summary's glossary (content/glossary.ts).
 export const LEARN_SIGNAL_EXPLANATIONS: Record<LearnSignal, string> = {
   ela: ELA_DEFINITION,
 
   noise: NOISE_DEFINITION,
 
-  edges: "Looks at how sharp or smooth the boundaries and details are.",
+  edges: EDGES_DEFINITION,
 };

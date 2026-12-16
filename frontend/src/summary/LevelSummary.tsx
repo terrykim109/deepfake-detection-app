@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { forensicsApi, type ForensicsResult } from '../api/client'
 import type { AnalysisResult } from '../data/mock'
-import { C2PA_DEFINITION, ELA_DEFINITION, NOISE_DEFINITION } from '../content/glossary'
+import {
+  C2PA_DEFINITION,
+  EDGES_DEFINITION,
+  ELA_DEFINITION,
+  NOISE_DEFINITION,
+} from '../content/glossary'
 import { streamLevelSummary, type SummaryLevel } from './summaryApi'
 import './levelSummary.css'
 
@@ -30,10 +35,22 @@ const GLOSSARY: GlossaryEntry[] = [
     aliases: ['Error Level Analysis (ELA)', 'Error Level Analysis', 'ELA'],
     definition: ELA_DEFINITION,
   },
+  // The summary names the noise and edge checks in several ways, so each entry
+  // lists the wordings the model uses.
   {
-    term: 'Laplacian variance',
-    aliases: ['Laplacian variance'],
+    term: 'Noise analysis (Laplacian variance)',
+    aliases: [
+      'Laplacian variance',
+      'noise analysis',
+      'noise check',
+      'pixel noise check',
+    ],
     definition: NOISE_DEFINITION,
+  },
+  {
+    term: 'Edge analysis',
+    aliases: ['edge analysis', 'edge check', 'edge strength', 'detail check'],
+    definition: EDGES_DEFINITION,
   },
   {
     term: 'C2PA',
