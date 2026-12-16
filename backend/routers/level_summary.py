@@ -1317,6 +1317,11 @@ def _beginner_summary(
         if detector.verdict == "real" and not detector.findings:
             interpretation = "The model picked up few visual signs of editing and did not flag a specific spot."
 
+    if detector.status == "failed":
+        result = "The image check did not finish."
+        if file_notes:
+            result += " The findings below come from checking the file."
+
     sections = [
         ("OVERALL RESULT", result),
         ("WHY THIS SCORE", interpretation),
@@ -1350,7 +1355,7 @@ async def stream_summary(body: SummaryRequest, user: dict = Depends(get_current_
             interpretation = ""
             key = os.getenv("GROQ_API_KEY", "").strip()
             file_paragraph = ""
-            facts_only = _beginner_summary(body, False).removeprefix("FILE FINDINGS:\n")
+            facts_only = _beginner_summary(body, False).partition("FILE FINDINGS:\n")[2]
             if key and (detector_available or facts_only):
                 model = os.getenv("GROQ_SUMMARY_MODEL", "openai/gpt-oss-120b")
                 payload = {
@@ -1378,7 +1383,7 @@ async def stream_summary(body: SummaryRequest, user: dict = Depends(get_current_
                         {"role": "user", "content": json.dumps({
                             "verdict": body.detector.verdict,
                             "model_explanation": body.detector.summary,
-                            "observations": detector_evidence["findings"],
+                            "observations": [finding.model_dump() for finding in body.detector.findings],
                         })},
                     ],
                 }

@@ -1615,3 +1615,41 @@ def test_beginner_only_reports_applicable_compression(file_type, applicable, exp
     summary = level_summary._beginner_summary(body, detector_available=True)
     assert f"The file is a {file_type}." in summary
     assert ("JPEG compression" in summary) is expected
+
+
+def test_beginner_detection_failure_still_reports_file_findings():
+    evidence = request_body_with_forensics("beginner")
+    evidence["detector"].update(status="failed", error="Detector unavailable")
+    body = level_summary.SummaryRequest.model_validate(evidence)
+
+    text = level_summary._beginner_summary(body, detector_available=False)
+
+    assert "The image check did not finish." in text
+    assert "FILE FINDINGS:" in text and "JPEG" in text
+    assert "out of 100" not in text
+    assert "WHY THIS SCORE" not in text
+
+
+def test_beginner_stream_completes_with_file_findings_after_detection_failure(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-only")
+    monkeypatch.setattr(level_summary, "DETECTION_PROVIDER", "openrouter")
+    monkeypatch.setattr(level_summary, "_check_summary_limit", lambda uid: None)
+    monkeypatch.setattr(level_summary.httpx, "AsyncClient", lambda timeout: FakeClient())
+    requests = []
+
+    async def collect(client, payload, key):
+        requests.append(payload["messages"][-1]["content"])
+        return "The file is a JPEG.", "stop", None
+
+    monkeypatch.setattr(level_summary, "_collect_summary", collect)
+    evidence = request_body_with_forensics("beginner")
+    evidence["detector"].update(status="failed", error="Detection unavailable")
+
+    response = app_client().post("/api/summary/stream", json=evidence)
+
+    assert "event: complete" in response.text
+    assert "The image check did not finish." in response.text
+    assert "FILE FINDINGS" in response.text
+    assert len(requests) == 1
+    assert requests[0].startswith("The file is a JPEG.")
+    assert "OVERALL RESULT" not in requests[0]
