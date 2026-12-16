@@ -219,6 +219,10 @@ export function LevelSummary({ result, previewUrl }: Props) {
   const [error, setError] = useState('')
   const [notices, setNotices] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  const [takingLonger, setTakingLonger] = useState(false)
+  const progressMessage = takingLonger
+    ? 'Still writing your summary. This is taking a little longer than usual.'
+    : 'Writing summary…'
   const [simulated, setSimulated] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle')
   const controllerRef = useRef<AbortController | null>(null)
@@ -233,6 +237,12 @@ export function LevelSummary({ result, previewUrl }: Props) {
   const cached = cachedLevels.has(level)
 
   useEffect(() => () => controllerRef.current?.abort(), [])
+
+  useEffect(() => {
+    if (!busy) return
+    const timer = window.setTimeout(() => setTakingLonger(true), 8000)
+    return () => window.clearTimeout(timer)
+  }, [busy])
 
   useEffect(() => {
     setCopyStatus('idle')
@@ -256,6 +266,7 @@ export function LevelSummary({ result, previewUrl }: Props) {
     const previous = summariesRef.current.get(level)
     const controller = new AbortController()
     controllerRef.current = controller
+    setTakingLonger(false)
     setBusy(true)
     setError('')
     setNotices([])
@@ -355,9 +366,9 @@ export function LevelSummary({ result, previewUrl }: Props) {
         </p>
       )}
       <div className="level-summary__result-bar">
-        <p role="status" className="level-summary__status">{busy ? 'Writing summary…' : error && summary ? 'Previous summary shown' : summary ? 'Summary ready' : ''}</p>
+        <p role="status" className="level-summary__status">{busy ? progressMessage : error && summary ? 'Previous summary shown' : summary ? 'Summary ready' : ''}</p>
         {summary && !busy && (
-          <>
+          <div className="level-summary__result-actions">
             <button type="button" className="level-summary__copy" onClick={() => void copySummary()}>
               {copyStatus === 'copied' ? 'Copied' : 'Copy summary'}
             </button>
@@ -368,7 +379,7 @@ export function LevelSummary({ result, previewUrl }: Props) {
             >
               Download PDF
             </button>
-          </>
+          </div>
         )}
       </div>
       {copyStatus === 'error' && (
