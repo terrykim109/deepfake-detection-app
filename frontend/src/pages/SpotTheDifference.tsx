@@ -14,8 +14,7 @@ export function SpotTheDifference() {
     const layout = lesson?.querySelector('main')
     const pair = layout?.querySelector('.pair')
     const photos = pair?.querySelectorAll('.frame')
-    const controls = layout?.querySelector('.actions')
-    if (!lesson || !layout || !pair || !photos || !controls) return
+    if (!lesson || !layout || !pair || !photos) return
 
     const appRoot = document.documentElement
     const style = lesson.createElement('style')
@@ -31,12 +30,10 @@ export function SpotTheDifference() {
     const fitLesson = () => {
       const photo = [...photos].find((element) => element.getClientRects().length > 0)
       if (!photo) return
-      const fixedHeight = controls.getBoundingClientRect().bottom - photo.getBoundingClientRect().height
-      const available = window.innerHeight - Math.max(0, frame.getBoundingClientRect().top + window.scrollY)
-      const visibleWidth = photo.getBoundingClientRect().width
-      const photoHeight = Math.max(0, Math.floor(Math.min(available - fixedHeight - 16, visibleWidth)))
-      const fittedHeight = photoHeight >= 140 ? photoHeight : Math.min(140, visibleWidth)
+      const availableWidth = photo.parentElement?.clientWidth ?? frame.clientWidth
+      const fittedHeight = Math.min(720, availableWidth)
       layout.style.setProperty('--photo-height', fittedHeight + 'px')
+      const visibleWidth = photo.getBoundingClientRect().width
       if (visibleWidth > 0) layout.style.setProperty('--marker-ratio', String(fittedHeight / visibleWidth))
       frame.style.height = Math.ceil(layout.getBoundingClientRect().height) + 'px'
     }
@@ -45,7 +42,6 @@ export function SpotTheDifference() {
     themeObserver.observe(appRoot, { attributes: true, attributeFilter: ['data-theme', 'style'] })
     const layoutObserver = new ResizeObserver(fitLesson)
     layoutObserver.observe(layout)
-    layoutObserver.observe(controls)
     window.addEventListener('resize', fitLesson)
     syncTheme()
     fitLesson()
