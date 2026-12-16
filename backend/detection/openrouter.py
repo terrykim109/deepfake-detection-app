@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from statistics import median
@@ -12,7 +13,13 @@ from typing import Any
 
 import httpx
 
-from config import OPENROUTER_API_KEY, OPENROUTER_MODELS
+from config import (
+    DETECTION_MODE,
+    OPENROUTER_API_KEY,
+    OPENROUTER_DEMO_MODEL,
+    OPENROUTER_EXPERT_MODEL,
+    OPENROUTER_MODELS,
+)
 from detection.base import DetectionError, DetectionResult
 
 _OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -21,11 +28,22 @@ _TIMEOUT_SECONDS = 45.0
 _MAX_TOKENS = 1600
 _TEMPERATURE = 0.2  # Keep responses relatively consistent
 _MAX_FINDINGS = 3  # Maximum suspicious regions retained per result
-_DISAGREEMENT_THRESHOLD = 30 
+_DISAGREEMENT_THRESHOLD = 30
+_RETRY_BACKOFF_SECONDS = 2.0  # single backed-off retry round for transient failures
 _PUBLIC_ANALYSIS_ERROR = (
     "We couldn't analyze this image right now. "
     "Please try again in a moment."
 )
+
+
+class _ModelCallError(RuntimeError):
+    """One model's call failed. `retryable` is True only for transient
+    provider failures (429/5xx, non-JSON bodies); deterministic failures
+    (other 4xx, unusable model content) must not be retried as-is."""
+
+    def __init__(self, message: str, *, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 def _sanitize_diagnostic(value: str) -> str:
@@ -367,23 +385,26 @@ def _call_model(
     # Handle HTTP errors, including rate limits and unavailable models.
     if response.status_code >= 400:
         detail = _sanitize_diagnostic(_http_error_detail(response))
-        raise RuntimeError(
-            f"{model} HTTP {response.status_code}: {detail}"
+        raise _ModelCallError(
+            f"{model} HTTP {response.status_code}: {detail}",
+            retryable=response.status_code == 429 or response.status_code >= 500,
         )
 
     # Handle responses that are not valid JSON.
     try:
         payload = response.json()
     except ValueError as exc:
-        raise RuntimeError(
+        raise _ModelCallError(
             f"{model} returned a non-JSON HTTP response "
             f"(status {response.status_code}): "
-            f"{response.text[:200]!r}"
+            f"{response.text[:200]!r}",
+            retryable=True,
         ) from exc
 
     if not isinstance(payload, dict):
-        raise RuntimeError(
-            f"{model} returned an unexpected response format."
+        raise _ModelCallError(
+            f"{model} returned an unexpected response format.",
+            retryable=True,
         )
 
     # Parse the model's JSON content into a detection result.
@@ -407,10 +428,32 @@ def _call_model(
         content = message.get("content")
         preview = str(content or "")[:200].replace("\n", " ")
 
-        raise RuntimeError(
+        raise _ModelCallError(
             f"{model} returned unusable model content: {exc}; "
             f"response preview={preview!r}"
         ) from exc
+
+
+def _is_disputed(scores: list[_ModelScore]) -> bool:
+    """True when successful models materially disagree: different verdicts
+    with a score spread at/over the threshold. Single-model pools never
+    dispute. Used both to trigger expert escalation and (after any expert
+    vote) to force the abstaining `warn` verdict in `_combine`."""
+    if len(scores) <= 1:
+        return False
+    values = [s.confidence for s in scores]
+    return (
+        len({s.verdict for s in scores}) > 1
+        and max(values) - min(values) >= _DISAGREEMENT_THRESHOLD
+    )
+
+
+def _is_retryable(exc: Exception) -> bool:
+    """Transient failures only: typed provider errors flagged retryable and
+    transport-level httpx failures (timeouts, connect errors)."""
+    if isinstance(exc, _ModelCallError):
+        return exc.retryable
+    return isinstance(exc, httpx.TransportError)
 
 
 def _verdict_from_score(score: int) -> str:
@@ -449,16 +492,7 @@ def _combine(scores: list[_ModelScore]) -> DetectionResult:
 
     verdict = _verdict_from_score(confidence)
 
-    # Added: detect disagreement between the model verdicts and their scores.
-    model_verdicts = {s.verdict for s in scores}
-    score_values = [s.confidence for s in scores]
-    score_spread = max(score_values) - min(score_values)
-
-    disagreement = (
-        len(scores) > 1
-        and len(model_verdicts) > 1
-        and score_spread >= _DISAGREEMENT_THRESHOLD
-    )
+    disagreement = _is_disputed(scores)
 
     # If models disagree substantially, avoid presenting a confident verdict.
     if disagreement:
@@ -467,28 +501,13 @@ def _combine(scores: list[_ModelScore]) -> DetectionResult:
     # Pick the model whose score is closest to the ensemble's median.
     best = min(scores, key=lambda s: abs(s.confidence - confidence))
 
-    # Count the most common model verdict for the summary.
-    verdict_counts = {
-        label: sum(1 for s in scores if s.verdict == label)
-        for label in ("real", "warn", "fake")
-    }
-    most_common_votes = max(verdict_counts.values())
-
-    summary = best.summary
-
-    if len(scores) > 1:
-        if disagreement:
-            summary = (
-                f"{summary} The models disagreed substantially, so this "
-                f"assessment is inconclusive. The median manipulation score "
-                f"was {confidence}/100."
-            )
-        else:
-            summary = (
-                f"{summary} (Ensemble: {most_common_votes}/{len(scores)} "
-                f"models shared the most common verdict; median manipulation "
-                f"score {confidence}/100.)"
-            )
+    # The summary is user-facing (Results page, History, print/PDF, and the
+    # level-summary prompt), so keep ensemble mechanics out of it: no vote
+    # counts, no "median", not even in brackets. The manipulation score is
+    # already displayed separately. On substantial disagreement the closest
+    # model's own wording may contradict the forced "warn" verdict, so use
+    # the plain-language fallback instead of appending an explanation.
+    summary = _FALLBACK_SUMMARIES["warn"] if disagreement else best.summary
 
     # Keep region cues whenever any model supplied them, unless every model
     # agreed the image looks real (ensemble verdict real + no warn/fake votes).
@@ -504,6 +523,16 @@ def _combine(scores: list[_ModelScore]) -> DetectionResult:
         provider="openrouter",
         findings=findings,
     )
+
+
+def _resolve_detection_mode(mode: str | None, demo_model: str | None) -> str:
+    """Effective mode: "demo" only when requested *and* a demo model is
+    configured. Anything else (main, unknown value, missing demo model)
+    resolves to the regular "main" process, so a demo-day misconfiguration
+    degrades to normal behaviour instead of failing every analysis."""
+    if (mode or "").strip().lower() == "demo" and (demo_model or "").strip():
+        return "demo"
+    return "main"
 
 
 class OpenRouterEnsembleDetector:
@@ -542,11 +571,6 @@ class OpenRouterEnsembleDetector:
             if m
         ]
 
-        if not models:
-            raise DetectionError(
-                "No OpenRouter models are configured."
-            )
-
         mime = _normalize_content_type(content_type, filename)
         b64 = base64.b64encode(image_bytes).decode("ascii")
         data_url = f"data:{mime};base64,{b64}"
@@ -554,8 +578,40 @@ class OpenRouterEnsembleDetector:
         scores: list[_ModelScore] = []
         errors: list[str] = []
 
-        with httpx.Client(timeout=_TIMEOUT_SECONDS) as client:
-            with ThreadPoolExecutor(max_workers=len(models)) as pool:
+        # Demo mode: single strongest model only. Any failure falls through
+        # to the regular main process below rather than failing the request.
+        demo_model = (OPENROUTER_DEMO_MODEL or "").strip()
+        if _resolve_detection_mode(DETECTION_MODE, demo_model) == "demo":
+            try:
+                with httpx.Client(timeout=_TIMEOUT_SECONDS) as client:
+                    demo_score = _call_model(
+                        client=client,
+                        api_key=api_key,
+                        model=demo_model,
+                        data_url=data_url,
+                    )
+                return _combine([demo_score])
+            except Exception as exc:
+                errors.append(f"{demo_model}: {_sanitize_diagnostic(str(exc))}")
+                print(
+                    "[openrouter] demo model failed, falling back to main "
+                    f"process: {errors[-1]}"
+                )
+
+        if not models:
+            raise DetectionError(
+                "No OpenRouter models are configured."
+            )
+
+        expert_model = (OPENROUTER_EXPERT_MODEL or "").strip()
+        expert_available = bool(expert_model) and expert_model not in models
+
+        def _run_models(client, model_names):
+            ok: list[_ModelScore] = []
+            failed: list[tuple[str, Exception]] = []
+            if not model_names:
+                return ok, failed
+            with ThreadPoolExecutor(max_workers=len(model_names)) as pool:
                 futures = {
                     pool.submit(
                         _call_model,
@@ -564,17 +620,68 @@ class OpenRouterEnsembleDetector:
                         model=model,
                         data_url=data_url,
                     ): model
-                    for model in models
+                    for model in model_names
                 }
-
                 for future in as_completed(futures):
                     model = futures[future]
-
                     try:
-                        scores.append(future.result())
+                        ok.append(future.result())
                     except Exception as exc:
-                        # Keep failed-model details for diagnosing provider errors.
+                        failed.append((model, exc))
                         errors.append(f"{model}: {_sanitize_diagnostic(str(exc))}")
+            return ok, failed
+
+        def _transient_models(failed):
+            return [m for m, exc in failed if _is_retryable(exc)]
+
+        with httpx.Client(timeout=_TIMEOUT_SECONDS) as client:
+            scores, failed = _run_models(client, models)
+            retry_used = False
+
+            # Every cheap call failed transiently: one backed-off retry round.
+            if not scores:
+                retry_models = _transient_models(failed)
+                if retry_models:
+                    retry_used = True
+                    time.sleep(_RETRY_BACKOFF_SECONDS)
+                    print(f"[openrouter] retrying transient failures once: {retry_models}")
+                    scores, failed = _run_models(client, retry_models)
+
+            # Still nothing: the expert (if configured) is the availability fallback.
+            if not scores and expert_available:
+                try:
+                    expert_score = _call_model(
+                        client=client, api_key=api_key, model=expert_model, data_url=data_url
+                    )
+                    return _combine([expert_score])
+                except Exception as exc:
+                    errors.append(f"{expert_model}: {_sanitize_diagnostic(str(exc))}")
+                    print(f"[openrouter] expert fallback failed: {errors[-1]}")
+
+            # Cheap pool disagrees: one blind expert call breaks the tie.
+            expert_resolved = False
+            if scores and expert_available and _is_disputed(scores):
+                try:
+                    scores.append(
+                        _call_model(
+                            client=client, api_key=api_key, model=expert_model, data_url=data_url
+                        )
+                    )
+                    expert_resolved = True
+                except Exception as exc:
+                    errors.append(f"{expert_model}: {_sanitize_diagnostic(str(exc))}")
+                    print(f"[openrouter] expert call failed: {errors[-1]}")
+
+            # Expert unavailable/failed and the dispute stands: spend the one
+            # retry round on transiently-failed cheap models instead.
+            if scores and not expert_resolved and not retry_used and _is_disputed(scores):
+                retry_models = _transient_models(failed)
+                if retry_models:
+                    retry_used = True
+                    time.sleep(_RETRY_BACKOFF_SECONDS)
+                    print(f"[openrouter] retrying transient failures once: {retry_models}")
+                    retry_scores, _ = _run_models(client, retry_models)
+                    scores.extend(retry_scores)
 
         # Keep using any successful model results rather than failing
         # the entire analysis because one or two providers were unavailable.
