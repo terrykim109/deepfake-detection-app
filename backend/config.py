@@ -57,6 +57,9 @@ OPENROUTER_MODELS = [
     # "deepseek/deepseek-v4.1-flash-1214",
     # "openai/gpt-6-luna",
     "nvidia/nemotron-3.5-decision-8b:free",
+    "perplexity/pplx-decider-flash-v1.3:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "perplexity/pplx-decider-v1.3:free"
 ]
 
 # Detection mode: "main" runs the regular multi-model process above;
