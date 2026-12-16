@@ -15,13 +15,7 @@ export function usePublishedAboutContent(): AboutContent | null {
     contentApi.publishedAbout().then((res) => {
       if (cancelled) return
       const published = res.data?.content
-      // Trinity Ma has left the team — exclude her even if an older
-      // published CMS version still includes her.
-      setContent(
-        published
-          ? { ...published, team: (published.team ?? []).filter((m) => m.id !== 'trinity-ma') }
-          : ABOUT_DEFAULT,
-      )
+      setContent(published ?? ABOUT_DEFAULT)
     })
     return () => {
       cancelled = true

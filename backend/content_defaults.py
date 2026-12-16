@@ -69,6 +69,7 @@ ABOUT_DEFAULT: dict[str, Any] = {
             "contribution": "",
             "photoSrc": "",
         },
+        {"id": "trinity-ma", "name": "Trinity Ma", "role": "QA Engineer", "contribution": "", "photoSrc": ""},
     ],
     "footerDisclaimer": "A screening tool, not forensic proof.",
     "footerCopyright": "© 2026 Clarus",

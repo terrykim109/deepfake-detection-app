@@ -51,6 +51,7 @@ export const ABOUT_DEFAULT: AboutContent = {
       contribution: '',
       photoSrc: '',
     },
+    { id: 'trinity-ma', name: 'Trinity Ma', role: 'QA Engineer', contribution: '', photoSrc: '' },
   ],
   footerDisclaimer: 'A screening tool, not forensic proof.',
   footerCopyright: '© 2026 Clarus',
