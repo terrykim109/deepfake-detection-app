@@ -31,8 +31,9 @@ interface ForensicsMagnifierProps {
   onCellClick?: (cell: LearnCell) => void;
   /** The currently pinned block, if any — drawn as a green outline on the image. */
   pinnedCell?: LearnCell | null;
-  /** Which signal's grid to outline/read out — the toggle buttons live in the caller now. */
-  activeSignal: LearnSignal;
+  /** Which signal's grid to outline/read out — the toggle buttons live in the caller now.
+   *  null means a whole-file view (C2PA / metadata): no blocks are outlined. */
+  activeSignal: LearnSignal | null;
   stats: { ela: GridStats; noise: GridStats; edges: GridStats };
 }
 
@@ -51,11 +52,13 @@ export const ForensicsMagnifier: React.FC<ForensicsMagnifierProps> = ({
   const [lensPos, setLensPos] = useState<{ x: number; y: number } | null>(null);
   const [cell, setCell] = useState<LearnCell | null>(null);
 
-  const activeGrid = gridForSignal(asset, activeSignal);
-  const activeStats = stats[activeSignal];
+  const activeGrid = activeSignal ? gridForSignal(asset, activeSignal) : null;
+  const activeStats = activeSignal ? stats[activeSignal] : null;
 
   const outlierBlocks = useMemo(() => {
-    const blocks: { row: number; col: number; direction: OutlierDirection }[] = [];
+    const blocks: { row: number; col: number; direction: OutlierDirection }[] =
+      [];
+    if (!activeGrid || !activeStats) return blocks;
     for (let r = 0; r < asset.rows; r++) {
       for (let c = 0; c < asset.cols; c++) {
         const detail = describeMeaningDetail(activeGrid, r, c, activeStats);
@@ -258,19 +261,26 @@ export const ForensicsMagnifier: React.FC<ForensicsMagnifierProps> = ({
         )}
       </div>
 
-      <p className="forensics-magnifier__outlier-hint">
-        Outlined blocks are flagged for{" "}
-        <strong>{LEARN_SIGNAL_LABELS[activeSignal]}</strong> (
-        {outlierBlocks.length} of {asset.rows * asset.cols} blocks) —{" "}
-        <span className="forensics-magnifier__outlier-legend forensics-magnifier__outlier-legend--higher">
-          red
-        </span>{" "}
-        where the area is higher than its neighbors,{" "}
-        <span className="forensics-magnifier__outlier-legend forensics-magnifier__outlier-legend--lower">
-          blue
-        </span>{" "}
-        where it's lower. Click any block to see why.
-      </p>
+      {activeSignal === null ? (
+        <p className="forensics-magnifier__outlier-hint">
+          Content credentials (C2PA) and metadata describe the whole file, not
+          individual areas, so no blocks are outlined in this view.
+        </p>
+      ) : (
+        <p className="forensics-magnifier__outlier-hint">
+          Outlined blocks are flagged for{" "}
+          <strong>{LEARN_SIGNAL_LABELS[activeSignal]}</strong> (
+          {outlierBlocks.length} of {asset.rows * asset.cols} blocks) —{" "}
+          <span className="forensics-magnifier__outlier-legend forensics-magnifier__outlier-legend--higher">
+            red
+          </span>{" "}
+          where the area is higher than its neighbors,{" "}
+          <span className="forensics-magnifier__outlier-legend forensics-magnifier__outlier-legend--lower">
+            blue
+          </span>{" "}
+          where it's lower. Click any block to see why.
+        </p>
+      )}
     </div>
   );
 };
