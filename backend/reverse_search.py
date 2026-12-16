@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import io
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+from PIL import Image, ImageOps
 
-from config import SCRAPPA_API_KEY, SCRAPPA_LENS_URL
+from config import SCRAPPA_API_KEY, SCRAPPA_LENS_URL, SERPAPI_API_KEY
 
 ONLINE_SEARCH_DISCLAIMER = (
     "Online search results show where similar or matching images appear on the web. "
@@ -23,6 +26,9 @@ USER_ERROR_UNAVAILABLE = "Online image search unavailable right now."
 # priority). Counts below are computed before this cap so they reflect what
 # the provider returned, not just what was retained.
 _MAX_RESULTS = 50
+_RETRY_BACKOFF_SECONDS = 1.5  # one backed-off retry for transient failures
+_MAX_LENS_DIMENSION = 1600  # cap longest side of the converted-JPEG retry
+_SERPAPI_URL = "https://serpapi.com/search.json"
 _GOOGLE_SEARCH_LANDING_PATHS = {"/webhp", "/search", "/imghp"}
 
 
@@ -91,20 +97,21 @@ def _empty_payload(
     }
 
 
-async def _search_by_url(image_url: str) -> dict[str, Any]:
+async def _search_by_url(image_url: str) -> tuple[dict[str, Any], str]:
     """
     Call Scrappa Google Lens with a short-lived public HTTPS image URL.
-    Never raises — returns a structured payload with status ok | empty | error.
+    Never raises — returns (payload, kind) where kind is the payload status
+    (ok|empty) or the failure class (transient|permanent).
     """
     key = (SCRAPPA_API_KEY or "").strip()
     if not key:
         print("[reverse_search] unavailable: SCRAPPA_API_KEY is not configured")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), "permanent"
 
     url = (image_url or "").strip()
     if not url.startswith("https://"):
         print("[reverse_search] unavailable: image URL is not public HTTPS")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), "permanent"
 
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(50.0, connect=10.0)) as client:
@@ -115,10 +122,10 @@ async def _search_by_url(image_url: str) -> dict[str, Any]:
             )
     except httpx.TimeoutException:
         print("[reverse_search] failed: request timed out")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), "transient"
     except Exception as exc:
         print(f"[reverse_search] failed: {type(exc).__name__}")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), _classify_exception(exc)
 
     if response.status_code != 200:
         detail = ""
@@ -128,19 +135,20 @@ async def _search_by_url(image_url: str) -> dict[str, Any]:
         except Exception:
             detail = (response.text or "")[:160]
         print(f"[reverse_search] failed: HTTP {response.status_code} {detail}")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), _classify_status(response.status_code)
 
     try:
         data = response.json()
     except Exception as exc:
         print(f"[reverse_search] failed: invalid JSON response ({type(exc).__name__})")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), "transient"
 
     if not isinstance(data, dict):
         print("[reverse_search] failed: unexpected response shape")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), "transient"
 
-    return _payload_from_data(data)
+    payload = _payload_from_data(data)
+    return payload, payload["status"]
 
 
 def _payload_from_data(data: dict[str, Any]) -> dict[str, Any]:
@@ -211,6 +219,96 @@ def _payload_from_data(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def search_by_serpapi_url(image_url: str) -> dict[str, Any]:
+    """
+    Last-resort reverse search via SerpApi's Google Lens API, using the
+    same short-lived public HTTPS temp URL as the Scrappa URL attempt.
+    Only invoked when Scrappa returns error, so paid credits are spent
+    solely on Scrappa failures. Never raises; returns the standard
+    payload shape (status ok | empty | error).
+    """
+    key = (SERPAPI_API_KEY or "").strip()
+    if not key:
+        print("[reverse_search] serpapi unavailable: SERPAPI_API_KEY is not configured")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+
+    url = (image_url or "").strip()
+    if not url.startswith("https://"):
+        print("[reverse_search] serpapi unavailable: image URL is not public HTTPS")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+            response = await client.get(
+                _SERPAPI_URL,
+                params={"engine": "google_lens", "url": url, "api_key": key},
+                headers={"Accept": "application/json"},
+            )
+    except httpx.TimeoutException:
+        print("[reverse_search] serpapi failed: request timed out")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+    except Exception as exc:
+        print(f"[reverse_search] serpapi failed: {type(exc).__name__}")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+
+    if response.status_code != 200:
+        detail = ""
+        try:
+            body = response.json()
+            detail = str(body.get("error") or body.get("error_code") or "")
+        except Exception:
+            detail = (response.text or "")[:160]
+        print(f"[reverse_search] serpapi failed: HTTP {response.status_code} {detail}")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+
+    try:
+        data = response.json()
+    except Exception as exc:
+        print(f"[reverse_search] serpapi failed: invalid JSON ({type(exc).__name__})")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+
+    if not isinstance(data, dict):
+        print("[reverse_search] serpapi failed: unexpected response shape")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+
+    if data.get("error"):
+        print(f"[reverse_search] serpapi error: {str(data['error'])[:160]}")
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+
+    return _payload_from_data(data)
+
+
+def _classify_exception(exc: Exception) -> str:
+    return "transient" if isinstance(exc, httpx.TransportError) else "permanent"
+
+
+def _classify_status(status_code: int) -> str:
+    return "transient" if status_code == 429 or status_code >= 500 else "permanent"
+
+
+def _as_jpeg_for_lens(image_bytes: bytes) -> bytes | None:
+    """Normalize an image for the Lens retry attempt: honor EXIF orientation,
+    strip metadata (JPEG re-encode drops it), flatten alpha onto white, cap
+    dimensions, encode as JPEG. Returns None if the bytes don't decode."""
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            img = ImageOps.exif_transpose(img)
+            if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+                rgba = img.convert("RGBA")
+                background = Image.new("RGB", rgba.size, (255, 255, 255))
+                background.paste(rgba, mask=rgba.split()[3])
+                img = background
+            else:
+                img = img.convert("RGB")
+            img.thumbnail((_MAX_LENS_DIMENSION, _MAX_LENS_DIMENSION), Image.LANCZOS)
+            out = io.BytesIO()
+            img.save(out, format="JPEG", quality=85)
+            return out.getvalue()
+    except Exception as exc:
+        print(f"[reverse_search] jpeg conversion unavailable: {type(exc).__name__}")
+        return None
+
+
 def _upload_filename(filename: str | None) -> str:
     name = (filename or "image.jpg").replace("\\", "/").split("/")[-1].strip()
     if "." not in name:
@@ -227,7 +325,7 @@ async def _search_by_upload(
     image_bytes: bytes,
     content_type: str | None,
     filename: str | None,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], str]:
     """Double-check via Scrappa's Lens upload endpoint (multipart file).
 
     Used only when the URL-based attempt fails or finds nothing, so the
@@ -235,7 +333,7 @@ async def _search_by_upload(
     """
     key = (SCRAPPA_API_KEY or "").strip()
     if not key or not image_bytes:
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), "permanent"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
             response = await client.post(
@@ -252,10 +350,10 @@ async def _search_by_upload(
             )
     except httpx.TimeoutException:
         print("[reverse_search] upload double-check failed: request timed out")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), "transient"
     except Exception as exc:
         print(f"[reverse_search] upload double-check failed: {type(exc).__name__}")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), _classify_exception(exc)
 
     if response.status_code != 200:
         detail = ""
@@ -265,17 +363,18 @@ async def _search_by_upload(
         except Exception:
             detail = (response.text or "")[:160]
         print(f"[reverse_search] upload double-check failed: HTTP {response.status_code} {detail}")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), _classify_status(response.status_code)
 
     try:
         data = response.json()
     except Exception as exc:
         print(f"[reverse_search] upload double-check failed: invalid JSON ({type(exc).__name__})")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), "transient"
     if not isinstance(data, dict):
         print("[reverse_search] upload double-check failed: unexpected response shape")
-        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE)
-    return _payload_from_data(data)
+        return _empty_payload(status="error", error=USER_ERROR_UNAVAILABLE), "transient"
+    payload = _payload_from_data(data)
+    return payload, payload["status"]
 
 
 _STATUS_RANK = {"ok": 2, "empty": 1, "error": 0}
@@ -303,10 +402,37 @@ async def reverse_image_search(
     skip it). Without bytes, behaves as the URL-only search. Never raises.
     """
     if not image_bytes:
-        return await _search_by_url(image_url)
-    primary = await _search_by_upload(image_bytes, content_type, filename)
-    if primary.get("status") == "ok" or not image_url:
+        payload, _kind = await _search_by_url(image_url)
+        return payload
+
+    primary, primary_kind = await _search_by_upload(image_bytes, content_type, filename)
+    if primary.get("status") == "ok":
+        return primary
+
+    if primary.get("status") == "error":
+        # Rescue attempts before falling back to URL mode:
+        # 1) transient failure -> one backed-off retry of the same upload
+        if primary_kind == "transient":
+            await asyncio.sleep(_RETRY_BACKOFF_SECONDS)
+            retry_result, _retry_kind = await _search_by_upload(
+                image_bytes, content_type, filename
+            )
+            primary = better_search_result(primary, retry_result)
+            if primary.get("status") == "ok":
+                return primary
+        # 2) normalized JPEG upload (orientation/metadata/size/format rescue)
+        if primary.get("status") == "error":
+            converted = _as_jpeg_for_lens(image_bytes)
+            if converted and converted != image_bytes:
+                converted_result, _kind = await _search_by_upload(
+                    converted, "image/jpeg", "image.jpg"
+                )
+                primary = better_search_result(primary, converted_result)
+                if primary.get("status") == "ok":
+                    return primary
+
+    if not image_url:
         return primary
     print(f"[reverse_search] upload {primary.get('status')} — falling back to URL search")
-    secondary = await _search_by_url(image_url)
+    secondary, _kind = await _search_by_url(image_url)
     return better_search_result(primary, secondary)
