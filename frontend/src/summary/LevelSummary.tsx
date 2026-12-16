@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { forensicsApi, type ForensicsResult } from '../api/client'
 import type { AnalysisResult } from '../data/mock'
+import {
+  C2PA_DEFINITION,
+  EDGES_DEFINITION,
+  ELA_DEFINITION,
+  NOISE_DEFINITION,
+} from '../content/glossary'
 import { streamLevelSummary, type SummaryLevel } from './summaryApi'
 import './levelSummary.css'
 
@@ -27,17 +33,29 @@ const GLOSSARY: GlossaryEntry[] = [
   {
     term: 'Error Level Analysis',
     aliases: ['Error Level Analysis (ELA)', 'Error Level Analysis', 'ELA'],
-    definition: 'A comparison between the image and a JPEG re-save. Differences can be measured, but they do not prove that an image was edited.',
+    definition: ELA_DEFINITION,
+  },
+  // The summary names the noise and edge checks in several ways, so each entry
+  // lists the wordings the model uses.
+  {
+    term: 'Noise analysis (Laplacian variance)',
+    aliases: [
+      'Laplacian variance',
+      'noise analysis',
+      'noise check',
+      'pixel noise check',
+    ],
+    definition: NOISE_DEFINITION,
   },
   {
-    term: 'Laplacian variance',
-    aliases: ['Laplacian variance'],
-    definition: 'A measurement of how much fine edge detail varies within an image area. It is not a direct test for AI generation.',
+    term: 'Edge analysis',
+    aliases: ['edge analysis', 'edge check', 'edge strength', 'detail check'],
+    definition: EDGES_DEFINITION,
   },
   {
     term: 'C2PA',
     aliases: ['C2PA'],
-    definition: 'A standard for attaching content-origin and editing information to media. Not detecting it does not prove that an image is fake.',
+    definition: C2PA_DEFINITION,
   },
   {
     term: 'Baseline',

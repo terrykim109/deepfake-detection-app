@@ -1,4 +1,4 @@
-import os
+import io
 import sys
 import types
 
@@ -33,11 +33,10 @@ if "firebase_config" not in sys.modules:
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
 
 from auth_dependency import get_current_user
 from routers.forensics import router as forensics_router
-
-SAMPLES_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "ml", "model_1")
 
 app = FastAPI()
 app.include_router(forensics_router, prefix="/api")
@@ -46,16 +45,19 @@ app.dependency_overrides[get_current_user] = lambda: {"uid": "test-user", "claim
 client = TestClient(app)
 
 
-def _sample_path(filename: str) -> str:
-    return os.path.join(SAMPLES_DIR, filename)
-
-
 def test_forensics_run_returns_all_sections():
-    with open(_sample_path("sample_image_real.jpg"), "rb") as f:
-        response = client.post(
-            "/api/forensics/run",
-            files={"file": ("sample_image_real.jpg", f, "image/jpeg")},
-        )
+    # Self-contained fixture: the binary samples this used to load from
+    # ml/model_1/ were removed from the repo. Generate a small JPEG instead
+    # so the test runs anywhere (including CI) with no external files.
+    image = Image.new("RGB", (64, 48), (120, 80, 40))
+    ImageDraw.Draw(image).rectangle([10, 10, 40, 30], fill=(200, 50, 50))
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG")
+
+    response = client.post(
+        "/api/forensics/run",
+        files={"file": ("sample.jpg", buffer.getvalue(), "image/jpeg")},
+    )
 
     assert response.status_code == 200
     body = response.json()

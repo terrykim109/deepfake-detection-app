@@ -3,6 +3,11 @@ import type {
   ForensicsMetadataResult,
 } from "../api/client";
 import { MAP_COPY } from "../components/forensicsCopy";
+import {
+  EDGES_DEFINITION,
+  ELA_DEFINITION,
+  NOISE_DEFINITION,
+} from "../content/glossary";
 
 export interface LearnAsset {
   image_width: number;
@@ -55,6 +60,14 @@ export interface LearnMeaningDetail extends LearnMeaning {
   deviation: number;
   threshold: number;
   neighborCount: number;
+  /** |value − localMedian|, in the grid's own units. */
+  difference: number;
+  /** The signal's minimum difference rule (ELA only), or null if it has none. */
+  minDifference: number | null;
+  /** Rule 1: deviation reached the threshold (4× the typical variation). */
+  passesDeviation: boolean;
+  /** Rule 2: difference reached minDifference. Always true when there's no minimum. */
+  passesMinDifference: boolean;
 }
 
 export const LOCAL_NEIGHBOR_RADIUS = 2;
@@ -81,6 +94,7 @@ export function describeMeaningDetail(
   const cols = grid[0]?.length ?? 0;
   const value = grid[row][col];
   const noiseFloor = (stats.max - stats.min) * 0.01;
+  const minDifference = stats.minDifference ?? null;
 
   const neighbors: number[] = [];
   for (let dr = -LOCAL_NEIGHBOR_RADIUS; dr <= LOCAL_NEIGHBOR_RADIUS; dr++) {
@@ -106,6 +120,10 @@ export function describeMeaningDetail(
       deviation: 0,
       threshold: LOCAL_DEVIATION_THRESHOLD,
       neighborCount: 0,
+      difference: 0,
+      minDifference,
+      passesDeviation: false,
+      passesMinDifference: minDifference === null,
     };
   }
 
@@ -119,10 +137,11 @@ export function describeMeaningDetail(
   // A noise floor (1% of this image's own value range) keeps near-flat
   // neighborhoods — where MAD is ~0 — from flagging on trivial jitter.
   const denominator = Math.max(localMad, noiseFloor, 1e-9);
-  const deviation = Math.abs(value - localMedian) / denominator;
-  const isFlagged =
-    deviation >= LOCAL_DEVIATION_THRESHOLD &&
-    Math.abs(value - localMedian) >= (stats.minDifference ?? 0);
+  const difference = Math.abs(value - localMedian);
+  const deviation = difference / denominator;
+  const passesDeviation = deviation >= LOCAL_DEVIATION_THRESHOLD;
+  const passesMinDifference = difference >= (minDifference ?? 0);
+  const isFlagged = passesDeviation && passesMinDifference;
 
   return {
     label: isFlagged ? "Flagged" : "Normal",
@@ -135,6 +154,10 @@ export function describeMeaningDetail(
     deviation,
     threshold: LOCAL_DEVIATION_THRESHOLD,
     neighborCount: neighbors.length,
+    difference,
+    minDifference,
+    passesDeviation,
+    passesMinDifference,
   };
 }
 
@@ -157,33 +180,6 @@ export function gridForSignal(
   return asset.edge_grid;
 }
 
-export interface MagnitudeComparison {
-  phrase: string;
-  higher: boolean;
-}
-
-/** Phrases how much larger/smaller one value is than another, e.g. "almost 5 times". */
-export function compareMagnitude(
-  a: number,
-  b: number,
-): MagnitudeComparison | null {
-  const epsilon = 1e-6;
-  const higher = a >= b;
-  const small = Math.min(Math.abs(a), Math.abs(b));
-  const large = Math.max(Math.abs(a), Math.abs(b));
-
-  if (large < epsilon) return null;
-  if (small < epsilon) return { phrase: "far", higher };
-
-  const ratio = large / small;
-  const rounded = Math.round(ratio);
-  const phrase =
-    Math.abs(ratio - rounded) <= 0.2 && rounded >= 2
-      ? `almost ${rounded} times`
-      : `about ${ratio.toFixed(1)} times`;
-  return { phrase, higher };
-}
-
 /** Same names as the Results and History pages (MAP_COPY), so users
     recognise each check when they see it on their own image. */
 export const LEARN_SIGNAL_LABELS: Record<LearnSignal, string> = {
@@ -200,10 +196,11 @@ export const LEARN_SIGNAL_LABELS: Record<LearnSignal, string> = {
 //     "Highlights how sharp or busy an area is. Unnaturally soft or mismatched edges can suggest blending or AI generation.",
 // };
 
+// Shared with the AI summary's glossary (content/glossary.ts).
 export const LEARN_SIGNAL_EXPLANATIONS: Record<LearnSignal, string> = {
-  ela: "Shows how different parts of an image change when image has been re-compressed.",
+  ela: ELA_DEFINITION,
 
-  noise: "Looks for differences in the tiny pixel variations across an image.",
+  noise: NOISE_DEFINITION,
 
-  edges: "Looks at how sharp or smooth the boundaries and details are.",
+  edges: EDGES_DEFINITION,
 };
