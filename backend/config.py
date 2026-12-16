@@ -53,15 +53,16 @@ SERPAPI_API_KEY = os.getenv("SERPAPI_API_KEY", "")  # fallback Lens provider; em
 # Optional fallback origin if temporary HTTPS upload hosting fails
 PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or "").rstrip("/")
 OPENROUTER_MODELS = [
-    "meta/muse-ember-1.1",
-    "deepseek/deepseek-v4.1-flash-1214",
-    "openai/gpt-6-luna",
+    # "meta/muse-ember-1.1",
+    # "deepseek/deepseek-v4.1-flash-1214",
+    # "openai/gpt-6-luna",
+    "nvidia/nemotron-3.5-decision-8b:free",
 ]
 
 # Detection mode: "main" runs the regular multi-model process above;
 # "demo" calls only the single strongest model below (for demo day).
 # gemini-4-neon apparently stronger than opus right now
-DETECTION_MODE = "demo"
+DETECTION_MODE = "main"
 OPENROUTER_DEMO_MODEL = "google/gemini-4-neon"
 
 # Expensive strongest model, called once (blind) only when the cheap pool
